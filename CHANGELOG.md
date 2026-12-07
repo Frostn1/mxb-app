@@ -1,32 +1,229 @@
 # Changelog
 
-## Unreleased — MXB App: Graphics preset
+## 2026-12-05 — fbx3edf v0.6.12
+
+### Changed
+- **The license screen shows a running sale.** While one runs, the regular minimum and suggested amounts are struck through next to the sale amounts, with the day it ends.
+
+## 2026-12-05 — fbx3edf v0.6.11
 
 ### Added
-- MXB App: Settings → Graphics preset: Off, MXB Clean or MXB Photo, one click each (MX Bikes). Clean is light sharpening (AMD CAS), SMAA, a subtle warm grade and soft bloom for racing; Photo pushes the same chain further with a vignette, for screenshots. Picking one downloads the official ReShade 6.8.0 from reshade.me and the effects from their repositories, each checked against a pinned SHA-256, into the game folder. Your own ReShade, `ReShade.ini` or other `opengl32.dll` is never replaced without asking; it is moved aside and Off puts it back byte for byte. No ambient occlusion, GI or add-on build; the one depth effect is MXB Photo's depth of field.
-- MXB App: Graphics preset photo mode. In game, F9 flips between MXB Clean and MXB Photo, F6 turns MXB Photo's depth of field (CinematicDOF by Frans Bouma, auto-focus on the screen centre) on and off, and F11 saves a lossless PNG with the effects into `MXB Photos` in the game folder. The settings card lists the keys as bound (rebinding them in ReShade's menu shows there), opens the photos folder, explains MX Bikes' own F10 4K/8K shot (no HUD, no ReShade) and converts those TGAs to PNG beside them, and gives the NVIDIA DSR or AMD VSR tip for effects above screen resolution.
-
-## Unreleased — fbx3edf
-
-### Fixed
-- Textures are found again wherever the FBX was exported: the path the FBX recorded, the FBX folder, the output folder (where bike.tga is), and an optional Texture folder. A texture is matched by file name, any case, any of .tga .png .dds .jpg. A missing texture lists every place looked in.
-
-## Unreleased — Studio: Bike builder positioning
+- **The export script is found for you.** An FBX added on its own picks up the `export_script.ini` (or a `.txt` with a section) from its folder, a `.fbm` folder beside it, or a folder above. A script you already put in the slot is kept.
+- **Written where the script says.** With a script and no output folder or name chosen, the model is written to the `.edf` the script's `[Hierarchy]` names, when every part names the same file and its folder exists on this PC.
+- **Several texture folders.** The Texture folder is now a list, searched in order before a grey placeholder. A folder you saved before becomes the first one.
+- **Time per phase.** Files written shows how long reading, welding, textures and writing took.
+- **Warnings for dropped triangles and animation.** The report counts degenerate triangles dropped per mesh, and says when a model FBX carries animation, which a model `.edf` doesn't keep.
 
 ### Fixed
-- Online races: the app no longer reloads game content while you're on a server. A reload mid-session made every other rider disappear, for example at the switch from practice to race. This covers every reload the app sends: mod changes, secured content unlocks, loadouts, model and sound swaps and the manual reload. It also holds through the short gap between races when the game reports no server. Held reloads run once you've been off a server for 5 minutes; new paints still show up live.
+- **Normal maps shaded wrong along mirror seams.** Both sides of a UV mirror seam were welded into one vertex and their opposite tangents cancelled. Each side now keeps its own vertex and tangent, as fbx2edf.exe 1.32 does.
+
+## 2026-12-06 — v0.20.36 — Fixes from your feedback
+
+### Added
+- **Start without the newest mods.** When the game closes within 30 seconds of a launch, MXB App names the mods added since the last launch that worked and offers to start without them. Start turns those mods off and launches again; Cancel leaves everything as it is.
+- **Add a friend.** The Friends panel has a labelled Add friend button, and the add box is open while your list is empty.
+
+### Changed
+- **Every filter can be cleared.** The Mods source and category filters and the Servers region filter each have a way back to all.
+- **Site checks wait for the game.** A site check that needs you no longer pops up over the game. It waits until the game closes.
+
+### Fixed
+- **Liveries and sound mods without a bike.** A livery or sound mod opened from a post's category now finds its bike. When no bike can be found, MXB App asks you to pick one instead of writing the files loose into `mods/bikes`.
+- **Bike packs with paints.** A bike `.pkz` keeps the paints that came beside it, and a paints bundle under a name MXB App doesn't know goes to the bike you picked.
+- **Presets with no track.** Applying a preset that names no track leaves your tracks alone.
+- **Race mode track filter.** A FrostMod track filter left behind with no race session is removed.
+- **Uninstall puts mods back.** Uninstalling MXB App puts back the mods it had set aside.
+- **Secure content.** Tighter checks on the files MXB App uses for secure content.
+- **Store sign-ins kept safe.** Your shop and hub sign-ins are kept in Windows Credential Manager (Keychain on macOS) instead of a file. Sign-ins you saved before move over the first time they are used. On Linux you sign in again after logging out of your computer.
+- **Locked files open only for their owner.** A bike, paint or track locked to another player no longer shows a preview or card art. It shows as locked.
+
+## 2026-12-05 — v0.20.35 — Screens on your bike
+
+### Added
+- **Draw on a part of your model.** A part textured with one of the frost_custom1 to frost_custom8 templates shows what an extension draws on that channel with `mxb.display.draw`: a canvas, picture, video or GIF, up to 512 x 256 and 30 times a second. Extensions need the new display permission. Three samples come with the SDK: a metrics dash, a video player and a GIF. Needs Game Integration 0.59.0 or newer.
+- Extensions can ship MP4 and WebM videos.
+- **Switch what a display shows.** In the game, `]` goes to the next and `[` to the previous: an extension hears the presses through `mxb.display.onButton`. The Video Player sample now comes with three clips and steps through them, showing each clip's name on the display for a moment. Needs Game Integration 0.60.0 or newer.
+- **The track's layout for extensions.** `mxb.game.track()` gives the track's centreline from the game (FrostMod 0.61.0 or newer), so the Track Nav screen shows the whole map as soon as you're on track, with no lap to ride first. Jumps show up on it once you've ridden over them.
+- **Screens on one display.** When several extensions draw on the same part, like the tablet on your bike, each one is a screen and `]` / `[` in the game step through them, so you never have to turn extensions on and off. Only the screen you're on draws, and its name shows on the display for a moment after each switch. An extension can have several screens: the Video Player's clips are one each, and it now plays on the tablet (`frost_custom5`).
+- **Roadbook sample.** A rally roadbook screen for the tablet (`frost_custom5`): numbered boxes for the corners ahead with total and partial km, a tulip of each corner and one to three danger marks by how sharp it is, beside a big trip meter and your CAP heading. Built from the track's centreline, so it is there from the first second. It sits next to Track Nav in the `]` / `[` cycle.
+- **Web screen.** A new sample puts a real web page on the tablet (`frost_custom5`), live while you ride: scrolling feeds and videos keep moving. Type the address in the Web extension's settings and press Enter, and the tablet switches to it right away, no game restart. The page loads in a hidden browser inside MXB App, without sound, and unloads when you switch to another screen. Extensions can do the same with `mxb.display.page`.
+- **Click, scroll and type on the Web screen.** With the matching game integration, point at the tablet in the game and use the page as on a real tablet: click a YouTube video to play it, scroll with the wheel, type into search boxes. A bar along the top has Back, Home (the page in the extension's settings) and the address: click it, type an address or words to search, and press Enter. On a YouTube video the player's own controls show while the cursor is on it.
+
+### Changed
+- **Screen names on the display.** After a switch, the display shows just the screen's name ("Rev Limiter", "Track Nav") without the "Display: " in front. The Video Player's Synthwave clip no longer has a channel label drawn into it.
+- **YouTube on the Web screen.** A YouTube video link now shows just the video, filling the tablet, without the YouTube page around it. Web pages also update as they draw instead of being photographed each frame.
+
+### Fixed
+- **Opening Presets closed the app** when a preset named a helmet, gear or bike whose `.edf` ends early, such as a file cut off mid-download. It no longer does.
+- **Pip off in game.** Turning Pip off now writes `pet=0` and drops the bike spot, so Pip no longer rides on the bike after you switch it off. Turning it back on puts the bike spot back.
+- **Screens at 30 frames a second.** Extensions drawing on a display (the tablet, gauges) ran at about 16 frames a second while MXB App wasn't the window in front, which is always the case while you ride. They now get the full 30, so videos and web pages on the tablet play smoothly.
+
+## 2026-12-02 — v0.20.22 — No crash after installing a mod with the game open
+
+### Fixed
+- **The game closed right after installing a mod while it was open.** With Game Integration off, the app still asked whatever Game Integration copy was left in the game's plugins folder to load the new mod in game. An old copy does that with addresses from an earlier game version, and on the current one the game closed a few seconds after the install. The app now only asks its own Game Integration, the one it keeps up to date. With Game Integration off, the new mod shows up the next time you start the game.
+
+
+## 2026-12-01 — v0.20.21 — Pip rides on your bike
+
+### Added
+- **Pip on your bike.** Settings > Appearance > Pip has a new "Rides on" choice: the screen as before, or the bars, the front fender or the rear fender, where Pip rides along as a small 3D chicken with your colour, hat, size and name. It bounces on landings, flaps in the air, holds on in turns and nods off when you stop. Only you see it. Needs Game Integration 0.58.0 or newer.
+
+## 2026-12-01 — v0.20.20 — Put Pip anywhere
+
+### Added
+- **Pick where Pip stands in game.** Settings > Appearance > Pip shows a little screen with the spots Pip can use: the corners, the middle of each edge and above the speedo. Click one, or move Pip anywhere in game with F8 > P on the pause screen (arrows to move, Shift for bigger steps, F8 to keep it). Your own spot shows in the picker too. Needs Game Integration 0.57.0 or newer.
+
+## 2026-12-01 — v0.20.19 — Dress up Pip
+
+### Added
+- **Make Pip yours.** Settings > Appearance > Pip now has a feather colour (8 to pick from), something for its head (a cap, a helmet, a crown or sunglasses), a size (S, M, L) and a name that shows when you hover Pip. A preview shows the look as you pick it. With Game Integration 0.56.0 or newer, the Pip that rides along in game wears the same look, and can show its name too.
+
+## 2026-11-30 — fbx3edf v0.6.10
+
+### Fixed
+- **The window froze after adding an FBX.** With Type on Bike or Part, fbx3edf reads your mods folder for the Line up list, and that read held up the window, longer the more bikes you have. It now happens in the background ("Finding bikes…"), adding files shows "Reading files…", and if adding or listing fails you see why instead of a frozen window.
+- **Dirt previews of big textures used a lot of memory.** Each slider move started another full-size preview and they all ran at once (over 4 GB for an 8K texture). Now only the latest one is made.
+- **GFX: a grip point hid the grip.** Points are now a small see-through ring with a crosshair at the exact spot, the same size on screen at any zoom, so the bar and grip under them stay visible.
+
+### Added
+- **GFX: hands on the grips, always.** The rider's hands show on the grip points the way the game holds them. When the stock rider can't be read from your game folder, a plain glove stands in.
+
+## 2026-11-29 — v0.20.18 — Bikelife installs
+
+### Fixed
+- **Bikelife bikes installed to Tracks.** Install to on a Bikelife download now opens a picker (by what's in it, Bikes, Rider), the button says where it goes, and bikes go to modsikes. A bike pkz renamed after its post is still recognised as a bike, and a bike post no longer shows as "Track".
+
+## 2026-11-27 — v0.20.17 — MX Bikes beta21g
+
+### Fixed
+- **Secure tracks on beta21g.** The secure-content plugin knows the new game build, so the tracks it unlocks are back in the track list at startup on beta21g.
+
+## 2026-11-25 — v0.20.16 — Clean uninstall
+
+### Fixed
+- **Uninstalling MXB App left FrostMod in the game**, so presets and the default rider gear kept applying. The uninstaller now finds every game folder MXB App used and removes only its own plugins (FrostMod and the secure-content plugin). Plugins that racing mode had turned off are put back. Mods, third-party plugins and profiles are not touched.
+
+## 2026-11-24 — v0.20.15 — Pip rides along
+
+### Added
+- **Pip rides along in game.** With Game Integration on, Pip sits in a corner of the screen on track: it runs with the bike, gasps in the air, gets scared on a big jump or a crash, cheers a landing and falls asleep when you stop. Settings → Appearance → Pip turns it on or off, and F8 → P on the Esc screen moves it to another corner or hides it. Needs FrostMod v0.54.0, which installs on its own.
+
+### Fixed
+- **The Game Integration panel showed while riding.** With FrostMod v0.54.0 it shows only on the Esc screen: press Esc, then F8. On track it was also an empty dark box; its text shows now.
+- **Pip covered dialog buttons.** Pip steps out of the way while a dialog is open. Drag it to any corner, or hover it and click × to hide it.
+
+## 2026-11-24 — v0.20.14 — You choose what leaves your PC
+
+### Changed
+- **Updates wait for you.** A banner says when a new version is out, and it installs when you click Install and restart. Settings → Install updates automatically brings back unattended installs (off by default).
+- **One switch for diagnostics.** Settings → Send diagnostics and crash reports, off by default. While it's off, crash reports stay on your PC; the crash bar can still send one when you click Send report.
+- **No account until you need one.** Opening the app, or the Servers page, no longer creates an mxbsecure account. Friends shows a Turn on friends button; voice, paint sync, sign-in and the server queue create it when you use them.
+- **Trainer repair is a button.** When trainer files that crash the game at track load are found, a bar offers Repair. Nothing in the game folder is rewritten until you press it.
+- **Only the signed-in Steam account is read**, from Steam's own registry entry, not the list of every account that has used the PC.
+- The installer shows the MXB App licence agreement, and the app ships THIRD-PARTY-NOTICES.txt with the licences of the open-source parts it includes.
+
+### Fixed
+- **Uninstalling removes the game plugins MXB App put in the game's plugins folder** (FrostMod and the secure-content plugin). Updates leave them in place.
+
+### Security
+- The Game SDK's local API refuses requests from web pages (an Origin check), sends no wildcard CORS header, and no longer accepts the token in the URL. WebSocket clients send it as the `mxb-token.<token>` subprotocol.
+
+## 2026-11-23 — v0.20.13 — Friend profiles
+
+### Added
+- **Friend profiles.** Click a friend to see their rider and bike, their loadout with paint previews, where they're riding, and Join or Install & join. If their bike isn't installed here, Install opens a search for it. A button in the Friends header shows your own profile.
+- **Join a friend by address** when their server isn't in the server list.
+- **Presets show the rider and bike again**, live at the top and as a thumbnail on every saved preset. Parts you don't have draw as stock and are listed.
+- **Mods that need another model.** A mod page lists the bike, rider gear or tyres the mod needs, and the install dialog warns about any you don't have. Find & install gets a free one; a paid one opens its store page. It never blocks the install.
+
+### Removed
+- My mods and Upload a mod.
+
+## 2026-11-23 — Frost's Studio v0.11.1 — Plugins install where the game loads them
+
+### Fixed
+- **Install into MX Bikes puts a plugin in the game's own plugins folder**, where MX Bikes loads it. MXB Replay 1.0.2 needs this.
+
+## 2026-11-23 — v0.20.12 — MX Bikes beta21f
+
+### Added
+- **MX Bikes beta21f.** Works with the game update from November 23. Update FrostMod to v0.53.0 for its fixes on beta21f.
+- **Graphics preset** in Settings: Off, MXB Clean or MXB Photo, one click each. It installs the official ReShade and its effects, each checked by SHA-256, and Off puts back your own ReShade if you had one. In game, F9 switches presets, F6 turns depth of field on and off, and F11 saves a PNG.
+- **Crash protection.** Settings → Crash protection lists the game crashes FrostMod stops and the ones it caught on this PC. Home shows how many it stopped this week, and a note after a session names any it caught. Hosting a dedicated server? Install or update FrostServer from the same page.
+- **Game SDK.** Extensions can read live MX Bikes data from FrostMod, read-only, through a local API and an MCP server.
+- **Paint sync can share model swaps** (Settings → Paint sync, off by default). Only the swap ids are shared, never model files; a rider whose swap you don't have stays stock.
+- **Plugins tab** lists Game Integration (FrostMod) and what it does, even before it's installed.
+- **Join passworded servers** through the game's own password dialog.
+- **Pip**, a small pet in the corner. Turn it off in Settings → Appearance.
+- **Build tab:** back up and restore your author key.
+
+### Fixed
+- Picking a colorway again clears an extension theme.
+
+### Security
+- Pages from the web shown in the app are sanitised and run under a content security policy.
+- Coach's recorder is installed only if it is signed, and the app asks before updating it.
+- A server's agent token is never sent over plain HTTP to another machine.
+
+## 2026-11-23 — Frost's Studio v0.11.0 — Plugins from MXB App
+
+### Added
+- **Plugins installed in MXB App show in Studio**, so MXB Replay's panels appear once it's installed.
+- Studio users can browse for or auto-detect the MX Bikes mods and profiles folder in Settings.
+- **Hold Ctrl while moving or turning** (G or R) to step by 5 mm or 5°, as in Blender.
+- Studio reads and writes the game's newer 3KCL lock, and uses it for new locks.
+- Start over puts size, discipline and density in one column.
+
+### Fixed
 - **A bike exported from the game no longer shows back to front.** Its mount points — front and rear axle, handlebar, steering head — follow the base bike's own nodes, so the front wheel goes at the front and the handlebar on the steering head.
 - **Store forks put the front wheel where the fork's axle is.** A Blends fork snapped into Front suspension brought its axle point along without the fork's rake, so the front wheel (and what hangs from it) sat straight under the fork's top instead of at the bottom of its legs. On a base bike facing the other way the wheel ended up behind the bike. A kit steer's handlebar and plate points are carried the same way, so levers, handguards and plates follow it.
 - **R keeps turning past half a turn** instead of jumping to the other side at 180°.
+- Tools Studio downloads are checked against pinned SHA-256 digests before they run.
+
+## 2026-11-29 — fbx3edf v0.6.9
 
 ### Added
-- **Hold Ctrl while moving or turning** (G or R) to step by 5 mm or 5°, as in Blender.
+- **Click a dirt preview to see it big.** In Convert, under Dirt, clicking one of the preview frames opens it full size. Esc or a click outside closes it.
 
-## Unreleased — Studio: choose your mods folder
+## 2026-11-28 — fbx3edf v0.6.8
 
 ### Added
+- **Line up on** in Convert, for a bike or a part: pick one of the bikes in your mods folder and every convert puts each part (chassis, steer, fork, swingarm) where that bike's own part sits, so the model lands on its wheels without moving it in Blender first. The result lists how far each part moved; the Preview shows it on that bike's wheels. A model turned a quarter or exported in centimetres is turned and scaled back. Off by default. On the command line: `--line-up BIKE`.
 
-- Studio users can browse for or auto-detect the MX Bikes mods and profiles folder in Settings.
+## 2026-11-24 — fbx3edf v0.6.7
+
+### Added
+- **Clumps** in Dirt (50 % by default): soil fragments of every size, from specks to chunks, and caked mud where the roost and the shading gather it most. Each clump is lit on one side and darker in its wet core. On the command line: `--dirt-clumps PERCENT`.
+- **Wash** in Dirt (40 % by default): mud washed away in streaks that run the way the bike rides, worked out from the model, and in thinner patches on high, exposed parts. On the command line: `--dirt-wash PERCENT`.
+- The shapes are seeded by the texture, so a texture gets the same mud every time. At 0 % on both, the mud is exactly 0.6.6's.
+
+## 2026-11-24 — fbx3edf v0.6.6
+
+### Added
+- **Roost** in Dirt (on by default, 60 %): the mud gathers where a bike's wheels throw it, worked out from the model's shape. More toward the back and the bottom, on the swingarm, the rear of the frame and engine and the underside of the rear fender; less toward the front and on top. At 0 % the mud is spread over the sheet as before. On the command line: `--dirt-roost PERCENT`.
+
+### Changed
+- **AO dirt is now 20 % by default** (it was 50 %): on a bike it also filled the inside of the engine and the back of the plates. Turn it up for parts with baked shading or an `_ao` map.
+
+### Fixed
+- **Dirt works when the textures are in the bike folder.** When the FBX was exported somewhere else, Dirt said the picture wasn't on disk and made no mud, so every Dirt setting gave the same model. It now looks for the picture where the conversion does: the FBX's folders, the output folder, then the Texture folder. The preview does too.
+
+## 2026-11-23 — fbx3edf v0.6.5
+
+### Added
+- **AO dirt** in Dirt: a slider (0 to 100 %, 50 % by default) that puts more mud in the dark, shaded parts of a texture. It uses the texture's `_ao` map when there is one beside it, else the shading baked into the texture. At 0 % the mud is exactly what 0.6.4 made. On the command line: `--dirt-ao PERCENT`.
+- **Textures tab:** checks your normal maps the way MX Bikes reads them and can write a fixed copy, and makes a spec map from your colour picture with a slider.
+- **Many bikes and Variants plugins:** convert one part set into many bike folders at once, or several versions of a swap each into its own folder.
+
+### Fixed
+- **GFX: dragging a rider hand moves its grip.** It used to turn the whole view round the bike instead, and the hand stayed where it was.
+- **`protection = 1` in an export script moves nothing again.** A neck chain converted with it no longer shifts in game.
+
+## 2026-11-16 — v0.20.11 — Nobody disappears at the race start
+
+### Fixed
+- **Riders no longer vanish when a public lobby switches to the race.** MXB App could ask the game to reload its content while you were on a server, which drops every other rider. While you're on a server it now holds any reload until you've been off it for 5 minutes. New paints still show up live.
 
 ## 2026-11-14 — v0.20.10 — Extensions
 

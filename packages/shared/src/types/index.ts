@@ -92,6 +92,8 @@ export interface Config {
   runInBackground?: boolean;
   /** Share anonymous usage counts (default true). */
   analyticsEnabled?: boolean;
+  /** Send crash reports and loaded-module diagnostics (default false). */
+  sendDiagnostics?: boolean;
   /** Show the occasional survey prompt (default true). Narrowed by `analyticsEnabled`:
    *  an answer carries the same install id, so counters off means no questions either. */
   surveyEnabled?: boolean;
@@ -123,8 +125,8 @@ export interface Config {
   raceMode?: boolean;
   /** Offer beta builds through the in-app updater, not only full releases. Default false. */
   betaUpdates?: boolean;
-  /** Install updates at launch or once the app sits unused, never mid-game. Default true. */
-  autoUpdates?: boolean;
+  /** Install updates at launch or once the app sits unused, never mid-game. Default false. */
+  autoInstallUpdates?: boolean;
   /**
    * Inject `mxbsecure.dll` into the running game so locked content can be opened.
    *
@@ -1395,6 +1397,11 @@ export interface TrainersRepaired {
   count: number;
   /** A few bike names, so the notice is concrete rather than a number. */
   examples: string[];
+}
+
+export interface TrainerRepairStatus {
+  count: number;
+  files: string[];
 }
 
 /** State of a FrostMod plugin copy in the game's `plugins` folder. Matches `PluginCopy`. */

@@ -122,6 +122,18 @@ export async function buildSrcdoc(
     img.removeAttribute("srcset");
   }
 
+  // A display's video plays from the package too: inlined like an image (mp4, webm).
+  for (const v of Array.from(doc.querySelectorAll("video[src], video source[src], audio[src], audio source[src]"))) {
+    const path = resolveInPackage(entry, v.getAttribute("src") ?? "");
+    if (path) {
+      try {
+        v.setAttribute("src", await reader.asset(path));
+      } catch {
+        v.removeAttribute("src");
+      }
+    } else v.removeAttribute("src");
+  }
+
   const head = doc.head;
   const csp = doc.createElement("meta");
   csp.setAttribute("http-equiv", "Content-Security-Policy");
@@ -262,7 +274,15 @@ export const SHIM = String.raw`(function () {
     friends: { list: function () { return call("friends.list"); } },
     game: {
       state: function () { return call("game.state"); },
-      onChange: function (fn) { call("game.subscribe").catch(function () {}); return on("game.changed", fn); }
+      onChange: function (fn) { call("game.subscribe").catch(function () {}); return on("game.changed", fn); },
+      read: function () { return call("game.read"); },
+      track: function () { return call("game.track"); },
+      subscribe: function (fn, opts) {
+        var off = on("game.frame", fn);
+        call("game.stream", { rate: (opts && opts.rate) || 10 }).catch(function (e) { console.error(e); });
+        return function () { off(); call("game.stream", { stop: true }).catch(function () {}); };
+      },
+      onEvent: function (fn) { return on("game.event", fn); }
     },
     presets: { list: function () { return call("presets.list"); } },
     coach: { sessions: function () { return call("coach.sessions"); } },
@@ -272,12 +292,52 @@ export const SHIM = String.raw`(function () {
       openExternal: function (url) { return call("ui.openExternal", { url: url }); }
     },
     commands: { on: function (id, fn) { return on("command:" + id, fn); } },
-    mcp: { handle: function (name, fn) { tools.set(name, fn); } }
+    mcp: { handle: function (name, fn) { tools.set(name, fn); } },
+    display: {
+      // Draws a canvas, ImageData, image or video onto every frost_custom<channel> part in the
+      // game. Bigger than 512 x 256 is scaled down first; resolves false when the frame came
+      // sooner than the 30 a second the app takes per channel.
+      draw: function (channel, source) {
+        var w, h, data;
+        if (source && source.data && typeof source.width === "number" && !source.getContext && !source.tagName) {
+          w = source.width; h = source.height; data = source.data;
+        } else {
+          w = source.videoWidth || source.naturalWidth || source.displayWidth || source.width;
+          h = source.videoHeight || source.naturalHeight || source.displayHeight || source.height;
+          if (!w || !h) return Promise.reject(new Error("nothing to draw yet"));
+          var s = Math.min(1, 512 / w, 256 / h);
+          var cw = Math.max(1, Math.round(w * s)), ch = Math.max(1, Math.round(h * s));
+          var c = displayCanvas || (displayCanvas = document.createElement("canvas"));
+          if (c.width !== cw) c.width = cw;
+          if (c.height !== ch) c.height = ch;
+          var g = c.getContext("2d", { willReadFrequently: true });
+          g.clearRect(0, 0, cw, ch);
+          g.drawImage(source, 0, 0, cw, ch);
+          data = g.getImageData(0, 0, cw, ch).data; w = cw; h = ch;
+        }
+        return call("display.draw", { channel: channel, width: w, height: h, data: data });
+      },
+      // A web page (http or https) drawn onto the channel as it looks now, loaded in a hidden
+      // browser in the app. Call it for every frame, one call at a time; resolves false like draw.
+      page: function (channel, url) { return call("display.page", { channel: channel, url: url }); },
+      // The display buttons in the game, ] next and [ previous: fn("next") or fn("prev") for each
+      // press while the game is in front. Returns a function that stops listening.
+      onButton: function (fn) { return on("display.button", fn); },
+      // This extension's screens on a channel, by title. ] and [ step through every screen on
+      // the channel, this extension's and others', and only the current one's frames go out.
+      screens: function (channel, titles) { return call("display.screens", { channel: channel, titles: titles }); },
+      // fn({ channel, index }): which of this extension's screens is showing, -1 when none is.
+      onScreen: function (fn) { return on("display.screen", fn); },
+      channels: 8,
+      maxWidth: 512,
+      maxHeight: 256
+    }
   };
+  var displayCanvas = null;
   Object.freeze(api.app); Object.freeze(api.storage); Object.freeze(api.settings);
   Object.freeze(api.mods); Object.freeze(api.servers); Object.freeze(api.friends);
   Object.freeze(api.game); Object.freeze(api.presets); Object.freeze(api.coach); Object.freeze(api.studio); Object.freeze(api.ui);
-  Object.freeze(api.commands); Object.freeze(api.mcp);
+  Object.freeze(api.commands); Object.freeze(api.mcp); Object.freeze(api.display);
   window.mxb = Object.freeze(api);
   // The frame's console and uncaught errors go to the app, for extension_logs. Fire and
   // forget, through the original console so a failing log can't loop.

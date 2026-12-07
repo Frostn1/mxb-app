@@ -103,3 +103,17 @@ test("the panel lists friends, requests and the code, and joins through the tab'
   // Bob is offline, so only Ann has a join button.
   expect(html.match(/friends\.installJoin/g)?.length).toBe(1);
 });
+
+test("adding a friend is a labelled button, and open by default while the list is empty", () => {
+  const render = (s: FriendsState) =>
+    renderToStaticMarkup(
+      <I18nContext.Provider value={ctx}>
+        <FriendsPanel state={s} servers={servers} actionFor={() => "join"} onJoin={() => {}} onChanged={() => {}} />
+      </I18nContext.Provider>,
+    );
+  // Visible text, not only a tooltip on a bare icon.
+  expect(render(state)).toMatch(/>\s*friends\.add\s*</);
+  // Nobody on the list: the search box is already there, even if the panel was collapsed.
+  globalThis.localStorage?.setItem("mxb:friendsOpen:v1", "0");
+  expect(render({ ...state, friends: [], incoming: [] })).toContain("friends.searchPlaceholder");
+});

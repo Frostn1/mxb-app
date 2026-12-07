@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
   RefreshCw,
@@ -71,7 +72,8 @@ import {
   setRunInBackground,
   setWatchModsReload,
   setBetaUpdates,
-  setAutoUpdates,
+  setAutoInstallUpdates,
+  setSendDiagnostics,
   setWineRunner,
   wineHostInfo,
   type WineHostInfo,
@@ -134,6 +136,7 @@ import GameSwitcher from "../Shell/GameSwitcher";
 import { ContextBarLeft, ContextBarRight } from "../Shell/ContextBar";
 import { useViewActive } from "../Shell/RetainedView";
 import ReshadeCard from "./ReshadeCard";
+import GameSdkCard from "./GameSdkCard";
 import GraphicsPresetCard from "./GraphicsPresetCard";
 import SupportersCard from "./SupportersCard";
 import SupporterLooks from "@frost/shared/Components/Supporter/SupporterLooks";
@@ -152,7 +155,9 @@ import {
 } from "@frost/shared/Context/Theme";
 import { APP_NAME, Trans } from "@/i18n";
 import { useI18n, type LocalePref, type TKey } from "@/i18n";
-import { usePetOn } from "../Pet/PetCorner";
+import { PIP_NAME_MAX, PIP_PX, PIP_RIDES, PIP_SIZES, usePetLook, usePetOn, type PipRide, type PipSize } from "../Pet/PetCorner";
+import Pip, { PIP_COLORS, PIP_FEATHERS, PIP_HATS, type PipColor, type PipHat } from "@frost/shared/Components/Pet/Pip";
+import { Input } from "@frost/shared/Components/ui/input";
 import { getLocale, LOCALE_OPTIONS } from "@/i18n";
 import {
   KNOWN_HOSTS,
@@ -204,6 +209,7 @@ export type SectionId =
   | "frostmod"
   | "protection"
   | "reshade"
+  | "gamesdk"
   | "logs"
   | "paintsync"
   | "tips"
@@ -268,6 +274,7 @@ const GROUPS: {
     advanced: true,
     sections: [
       { id: "reshade", label: "settings.reshade" },
+      { id: "gamesdk", label: "settings.gamesdk" },
       { id: "plugins", label: "plugins.section" },
       { id: "secure", label: "settings.secure" },
       { id: "logs", label: "settings.logs" },
@@ -282,7 +289,7 @@ const GROUPS: {
   },
 ];
 
-const ADVANCED_SECTIONS = new Set<SectionId>(["reshade", "plugins", "secure", "logs"]);
+const ADVANCED_SECTIONS = new Set<SectionId>(["reshade", "gamesdk", "plugins", "secure", "logs"]);
 
 /** Default shown before the backend answers, so the field is never blank. */
 const FALLBACK_HOTKEY = "CommandOrControl+Shift+X";
@@ -658,7 +665,8 @@ export default function Settings({ initialSection, onShowWhatsNew }: SettingsPro
     };
   }, []);
   const betaUpdates = config.betaUpdates ?? false;
-  const autoUpdates = config.autoUpdates ?? true;
+  const autoInstallUpdates = config.autoInstallUpdates ?? false;
+  const sendDiagnostics = config.sendDiagnostics ?? false;
   const overlayEnabled = config.overlayEnabled ?? true;
   const overlayHotkey = config.overlayHotkey || FALLBACK_HOTKEY;
   // Same shape as the overlay pair above: the config's fields are optional (an install
@@ -1141,9 +1149,18 @@ export default function Settings({ initialSection, onShowWhatsNew }: SettingsPro
     }
   };
 
-  const toggleAutoUpdates = async (v: boolean) => {
+  const toggleAutoInstallUpdates = async (v: boolean) => {
     try {
-      await setAutoUpdates(v);
+      await setAutoInstallUpdates(v);
+      await reloadConfig();
+    } catch (e) {
+      toast.error(t("settings.updateFailed"), { description: String(e) });
+    }
+  };
+
+  const toggleSendDiagnostics = async (v: boolean) => {
+    try {
+      await setSendDiagnostics(v);
       await reloadConfig();
     } catch (e) {
       toast.error(t("settings.updateFailed"), { description: String(e) });
@@ -1746,6 +1763,13 @@ export default function Settings({ initialSection, onShowWhatsNew }: SettingsPro
             {/* Whether the app may ask anything. Shared with the Studio and Coach so the
                 switch reads the same wherever it is found — see the component. */}
             <SurveySetting />
+            <div className="h-px bg-border" />
+            <ToggleRow
+              label={t("settings.sendDiagnostics")}
+              desc={t("settings.sendDiagnosticsDesc")}
+              checked={sendDiagnostics}
+              onChange={toggleSendDiagnostics}
+            />
             <div className="h-px bg-border" />
             <ToggleRow
               label={t("settings.instantRefresh")}
@@ -2881,6 +2905,13 @@ export default function Settings({ initialSection, onShowWhatsNew }: SettingsPro
           </Section>
           )}
 
+          {/* Game SDK — live game data for overlays, tools, extensions and AI assistants. */}
+          {active === "gamesdk" && (
+          <Section title={t("settings.gamesdk")} desc={t("settings.gamesdkDesc")}>
+            <GameSdkCard />
+          </Section>
+          )}
+
           {/* logs — the first thing any bug report asks for, and the one thing a player
               has no way to find on their own: {APP_NAME}'s log dir is buried in AppData, and
               the game writes its own beside the executable. Both are named here, either
@@ -3064,8 +3095,8 @@ export default function Settings({ initialSection, onShowWhatsNew }: SettingsPro
             <ToggleRow
               label={t("settings.autoUpdates")}
               desc={t("settings.autoUpdatesDesc")}
-              checked={autoUpdates}
-              onChange={toggleAutoUpdates}
+              checked={autoInstallUpdates}
+              onChange={toggleAutoInstallUpdates}
             />
             <div className="flex flex-col gap-1 pt-1 text-[11.5px] text-faint">
               <div className="flex items-center gap-1.5">
@@ -3271,11 +3302,204 @@ function formatWhen(ms: number | null): string {
   return sameDay ? time : `${formatDateShort(d.toISOString())} ${time}`;
 }
 
-/** Pip in the corner of the app, on until turned off. */
+/** Pip in the corner of the app, on until turned off, and how it looks: feather colour,
+ *  something on its head, size and a name. A live preview beside the picks; FrostMod draws the
+ *  same look in game. */
 function PetToggle() {
   const { t } = useI18n();
   const [on, setOn] = usePetOn();
-  return <ToggleRow label={t("settings.pet")} desc={t("settings.petDesc")} checked={on} onChange={setOn} />;
+  const [look, setLook] = usePetLook();
+  const SIZE_LABEL: Record<PipSize, string> = { s: "S", m: "M", l: "L" };
+  return (
+    <div className="flex flex-col gap-3">
+      <ToggleRow label={t("settings.pet")} desc={t("settings.petDesc")} checked={on} onChange={setOn} />
+      {on && (
+        <div className="flex items-start gap-5">
+          <div
+            data-testid="pip-preview"
+            className="flex h-[136px] w-[120px] shrink-0 flex-col items-center justify-end gap-1.5 rounded-lg border border-input bg-foreground/[0.03] pb-2.5"
+          >
+            <div style={{ width: PIP_PX[look.size], height: PIP_PX[look.size] }}>
+              <Pip color={look.color} hat={look.hat} className="size-full" />
+            </div>
+            <span className="h-[14px] max-w-full truncate px-2 text-[11px] font-semibold leading-[14px] text-foreground/85">
+              {look.name.trim()}
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12.5px] text-foreground/85">{t("settings.petColor")}</span>
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {PIP_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={look.color === c}
+                    aria-label={t(`pet.color.${c}`)}
+                    title={t(`pet.color.${c}`)}
+                    onClick={() => setLook({ color: c })}
+                    className={cn(
+                      "size-[22px] cursor-default rounded-full border border-black/15 transition-shadow",
+                      look.color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:ring-1 hover:ring-foreground/30",
+                    )}
+                    style={{ background: PIP_FEATHERS[c].body }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12.5px] text-foreground/85">{t("settings.petHat")}</span>
+              <Segmented<PipHat>
+                size="sm"
+                value={look.hat}
+                onChange={(hat) => setLook({ hat })}
+                options={PIP_HATS.map((h) => ({ value: h, label: t(`pet.hat.${h}`) }))}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12.5px] text-foreground/85">{t("settings.petSize")}</span>
+              <Segmented<PipSize>
+                size="sm"
+                value={look.size}
+                onChange={(size) => setLook({ size })}
+                options={PIP_SIZES.map((v) => ({ value: v, label: SIZE_LABEL[v] }))}
+              />
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12.5px] text-foreground/85">{t("settings.petName")}</span>
+                <span className="text-[11.5px] leading-relaxed text-muted-foreground">{t("settings.petNameHint")}</span>
+              </div>
+              <Input
+                value={look.name}
+                maxLength={PIP_NAME_MAX}
+                placeholder="Pip"
+                onChange={(e) => setLook({ name: e.target.value })}
+                className="h-8 w-[180px] text-[12.5px]"
+              />
+            </div>
+            <ToggleRow
+              label={t("settings.petNameInGame")}
+              checked={look.nameInGame}
+              onChange={(nameInGame) => setLook({ nameInGame })}
+              disabled={!look.name.trim()}
+            />
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12.5px] text-foreground/85">{t("settings.petRide")}</span>
+                <span className="max-w-[260px] text-[11.5px] leading-relaxed text-muted-foreground">{t("settings.petRideHint")}</span>
+              </div>
+              <Segmented<PipRide>
+                size="sm"
+                value={look.ride}
+                onChange={(ride) => setLook({ ride })}
+                options={PIP_RIDES.map((r) => ({ value: r, label: t(`pet.ride.${r}` as TKey) }))}
+              />
+            </div>
+            {look.ride === "screen" && <PipSpotPicker color={look.color} hat={look.hat} />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Pip's quick spots in game, the same list as FrostMod's F8 > P (petride.h Spots). Corners
+ *  are `pet=1..3`; the rest are `pet=4` at x (Pip's middle) / y (its feet), fractions of the
+ *  screen. `at` is where the dot is drawn in the picker. */
+const PIP_SPOTS: { id: string; corner: number; x: number; y: number; at: [number, number] }[] = [
+  { id: "br", corner: 1, x: 0, y: 0, at: [0.95, 0.9] },
+  { id: "bl", corner: 2, x: 0, y: 0, at: [0.05, 0.9] },
+  { id: "tr", corner: 3, x: 0, y: 0, at: [0.95, 0.12] },
+  { id: "top", corner: 4, x: 0.5, y: 0, at: [0.5, 0.12] },
+  { id: "bottom", corner: 4, x: 0.5, y: 1, at: [0.5, 0.9] },
+  { id: "left", corner: 4, x: 0, y: 0.55, at: [0.05, 0.5] },
+  { id: "right", corner: 4, x: 1, y: 0.55, at: [0.95, 0.5] },
+  { id: "speedo", corner: 4, x: 0.909, y: 0.865, at: [0.84, 0.72] },
+];
+
+type PetSpot = { corner: number; x: number; y: number };
+
+function spotId(s: PetSpot | null): string | null {
+  if (!s || s.corner === 0) return null;
+  const hit = PIP_SPOTS.find(
+    (p) => p.corner === s.corner && (s.corner !== 4 || (Math.abs(p.x - s.x) < 0.0005 && Math.abs(p.y - s.y) < 0.0005)),
+  );
+  return hit ? hit.id : "custom";
+}
+
+/** Where Pip stands in game: a small screen with the quick spots, and the player's own spot
+ *  (moved with F8 > P) when there is one. Picking a spot writes it for the game's next start. */
+function PipSpotPicker({ color, hat }: { color: PipColor; hat: PipHat }) {
+  const { t } = useI18n();
+  const [spot, setSpot] = useState<PetSpot | null>(null);
+  useEffect(() => {
+    const load = () => void invoke<PetSpot>("get_game_pet_spot").then(setSpot).catch(() => {});
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  const pick = (p: PetSpot) => {
+    setSpot(p);
+    void invoke("set_game_pet_spot", p).catch(() => toast.error(t("settings.petSpotFailed")));
+  };
+  const current = spotId(spot);
+  const custom = current === "custom" && spot ? spot : null;
+  const W = 224, H = 126;
+  const mini = (at: [number, number]) => (
+    <span
+      className="pointer-events-none absolute size-[26px] -translate-x-1/2 -translate-y-[80%]"
+      style={{ left: at[0] * W, top: at[1] * H }}
+    >
+      <Pip color={color} hat={hat} className="size-full" />
+    </span>
+  );
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[12.5px] text-foreground/85">{t("settings.petSpot")}</span>
+        <span className="max-w-[260px] text-[11.5px] leading-relaxed text-muted-foreground">{t("settings.petSpotHint")}</span>
+      </div>
+      <div
+        data-testid="pip-spot-picker"
+        className="relative shrink-0 overflow-hidden rounded-md border border-input bg-gradient-to-b from-[#9fb7cf] to-[#b49a78]"
+        style={{ width: W, height: H }}
+      >
+        {/* the game's gear display, bottom right (misc/hud/hud.cfg) */}
+        <span className="absolute rounded-[2px] bg-black/55" style={{ left: 0.894 * W, top: 0.88 * H, width: 0.03 * W, height: 0.06 * H }} />
+        {PIP_SPOTS.map((p) => {
+          const on = current === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              title={t(`pet.spot.${p.id}` as TKey)}
+              aria-label={t(`pet.spot.${p.id}` as TKey)}
+              aria-pressed={on}
+              onClick={() => pick({ corner: p.corner, x: p.x, y: p.y })}
+              className={cn(
+                "absolute size-[14px] -translate-x-1/2 -translate-y-1/2 cursor-default rounded-full border-2 transition-colors",
+                on ? "border-primary bg-primary/40" : "border-white/80 bg-black/25 hover:bg-white/50",
+              )}
+              style={{ left: p.at[0] * W, top: p.at[1] * H }}
+            />
+          );
+        })}
+        {custom && (
+          <span
+            title={t("pet.spot.custom")}
+            className="absolute size-[14px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-primary/40"
+            style={{ left: Math.min(0.95, Math.max(0.05, custom.x)) * W, top: Math.min(0.9, Math.max(0.12, custom.y)) * H }}
+          />
+        )}
+        {current && current !== "custom" && mini(PIP_SPOTS.find((p) => p.id === current)!.at)}
+        {custom && mini([Math.min(0.95, Math.max(0.05, custom.x)), Math.min(0.9, Math.max(0.12, custom.y))])}
+        <span className="absolute left-1.5 top-1 text-[10px] font-semibold text-white/90 drop-shadow">
+          {current ? t(`pet.spot.${current}` as TKey) : t("pet.spot.off")}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function ToggleRow({

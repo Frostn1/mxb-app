@@ -178,22 +178,33 @@ async fn send(
 /// Silent by design, apart from the log: a player whose game just crashed does not need the
 /// app to have an opinion about it as well. The one thing they are asked is whether to send
 /// the dump, and that is a separate question the UI puts to them once.
-pub async fn flush(app_version: &str, cfg: &AppConfig, frostmod_dir: &Path, build: &str) {
+pub async fn flush(app_version: &str, cfg: &AppConfig, frostmod_dir: &Path, build: &str) -> usize {
+    if !cfg.send_diagnostics {
+        return 0;
+    }
+    flush_now(app_version, cfg, frostmod_dir, build).await
+}
+
+/// Send pending reports because the player explicitly asked. Unlike [`flush`], this is not
+/// gated by the standing diagnostics preference. Returns how many files were accepted.
+pub async fn flush_now(app_version: &str, cfg: &AppConfig, frostmod_dir: &Path, build: &str) -> usize {
     let token = cfg.cp_token.trim();
     if token.is_empty() {
-        return; // not enrolled: there is nowhere for a report to go
+        return 0; // not enrolled: there is nowhere for a report to go
     }
     let waiting = pending(frostmod_dir);
     if waiting.is_empty() {
-        return;
+        return 0;
     }
     log::info!("crash reports: {} waiting to send", waiting.len());
 
+    let mut sent = 0;
     for path in waiting.into_iter().take(MAX_PER_PASS) {
         let Ok(body) = std::fs::read_to_string(&path) else { continue };
         match send(token, app_version, cfg.cp_guid.trim(), build, &body, frostmod_dir).await {
             Ok(()) => {
                 mark_sent(&path);
+                sent += 1;
                 log::info!("crash reports: sent {}", path.display());
             }
             Err(e) => {
@@ -204,6 +215,7 @@ pub async fn flush(app_version: &str, cfg: &AppConfig, frostmod_dir: &Path, buil
             }
         }
     }
+    sent
 }
 
 

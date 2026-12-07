@@ -576,6 +576,21 @@ fn classify_pkz(pkz: &Path) -> Verdict {
         return Verdict::new(ContentKind::Bike, DetectReason::BikeConfig).detail(detail);
     }
 
+    // A bike whose `.pkz` was renamed for its post (`KTM 450 SX-F SM STENMARK.pkz` holding
+    // `ktm450sm.ini` + `ktm450sm.cfg`): the pair at the package root still names a bike.
+    // Root only, and both halves — a track carries an `.ini`, never a matching `.cfg`.
+    let root_stems = |ext: &str| -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| !n.trim_start_matches('/').contains('/'))
+            .filter_map(|n| base_of(n).strip_suffix(&format!(".{ext}")).map(str::to_string))
+            .collect()
+    };
+    let inis = root_stems("ini");
+    if root_stems("cfg").iter().any(|c| inis.contains(c)) {
+        return Verdict::new(ContentKind::Bike, DetectReason::BikeConfig);
+    }
+
     // A locked `.pkz` on a build without the reader lists nothing; say so rather than guess.
     Verdict::new(ContentKind::Unknown, DetectReason::Unrecognised).ask()
 }
@@ -2532,6 +2547,25 @@ mod tests {
         assert_eq!(kind, ContentKind::Bike);
         assert_eq!(reason, DetectReason::BikeConfig);
         assert_eq!(detail.as_deref(), Some("RM 250 · MX2"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A Bikelife bike post renames its `.pkz` after the post; the config pair inside still
+    /// says bike, so an auto-routed install files it under `mods/bikes`, not anywhere else.
+    #[test]
+    fn a_renamed_bike_pkz_is_still_a_bike() {
+        let root = tmp("renamedbikepkz");
+        let pkz = root.join("KTM 450 SX-F SM STENMARK BOLDDESIGNZ.pkz");
+        make_zip(
+            &pkz,
+            &[
+                ("ktm450sm.ini", "[info]\nname = KTM 450 SM\n"),
+                ("ktm450sm.cfg", "ID = ktm450sm\n"),
+            ],
+        );
+        let v = classify_pkz(&pkz);
+        assert_eq!(v.kind, ContentKind::Bike);
+        assert_eq!(v.kind.subpath(), Some("mods/bikes"));
         let _ = fs::remove_dir_all(&root);
     }
 

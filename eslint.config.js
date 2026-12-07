@@ -21,7 +21,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Standalone Node maintenance scripts run outside the browser bundle.
-    files: ["scripts/**/*.{js,mjs}", "public-overlay/scripts/**/*.{js,mjs}"],
+    files: ["scripts/**/*.{js,mjs}", "public-overlay/scripts/**/*.{js,mjs}", "packages/mxb-game/bin/**/*.mjs", "packages/mxb-game/samples/node/**/*.mjs", "packages/mxb-mcp/bin/**/*.mjs", "packages/mxb-extensions/src/**/*.mjs"],
     languageOptions: { globals: globals.node },
   },
   {
@@ -60,6 +60,7 @@ export default tseslint.config(
       "packages/shared/src/Components/Viewer/TrackViewer.tsx",
       "apps/converter/src/Gfx/GfxMarkers.tsx",
       "apps/converter/src/Gfx/GfxHands.tsx",
+      "apps/converter/src/Gfx/Glove.tsx",
     ],
     rules: { "react/no-unknown-property": "off" },
   },

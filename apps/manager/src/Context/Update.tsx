@@ -46,7 +46,7 @@ const IDLE_CHECK_MS = 60 * 1000;
  *  isn't running. A probe that fails counts as running. */
 async function mayAutoInstall(): Promise<boolean> {
   const cfg = await getConfig().catch(() => null);
-  if (cfg?.autoUpdates === false) return false;
+  if (cfg?.autoInstallUpdates !== true) return false;
   return !(await isGameRunning().catch(() => true));
 }
 

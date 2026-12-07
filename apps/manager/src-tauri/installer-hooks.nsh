@@ -337,11 +337,53 @@
 
 ; The uninstaller's own `RMDir "$INSTDIR"` runs before its POSTUNINSTALL hook, so the
 ; leftovers have to go here for the folder to come out with them.
+; Take MXB App's own plugins back out of the game before the binary that knows where they are
+; goes. Left in, the game kept loading FrostMod after an uninstall: presets and the default gear
+; it puts on the rider still applied with the app gone. The binary finds every game folder the
+; app used (saved setting, FrostMod's records, the manifest, Steam) and removes only our files;
+; see `game_cleanup.rs`. It always exits 0, and the manifest pass below still runs after it, for
+; a binary that can't start (no VC++ runtime).
+!macro CleanupGame
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    DetailPrint "Removing MXB App's plugins from the game..."
+    nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --cleanup-game'
+    Pop $0
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro CloseRunningApp
   !insertmacro CloseLegacyApp
   !insertmacro CloseRetiredApp
+  ; After the app is closed (it rewrites the plugin while it runs), before its binary is freed.
+  !insertmacro CleanupGame
   !insertmacro FreeMainBinary
   !insertmacro DropLegacyBinaries
   !insertmacro RemoveLegacyShortcut
+  ; Game plugins live outside $INSTDIR. Rust records only directories it actually installed
+  ; into; on a real uninstall, remove only our fixed filenames from those directories. Never
+  ; run this during /UPDATE, whose uninstaller is only clearing the way for the next build.
+  ${If} $UpdateMode <> 1
+    IfFileExists "$INSTDIR\installed-plugin-dirs.txt" 0 plugins_done
+    FileOpen $0 "$INSTDIR\installed-plugin-dirs.txt" r
+    plugins_next:
+      ClearErrors
+      FileRead $0 $1
+      IfErrors plugins_close
+      ; Rust writes CRLF after every path, so strip exactly those two characters.
+      StrCpy $1 $1 -2
+      StrCmp $1 "" plugins_next
+      Delete "$1\frostmod.dlo"
+      Delete "$1\frostmod_session.dlo"
+      Delete "$1\frostmod.dir"
+      RMDir /r "$1\frostmod_data"
+      Delete "$1\mxbsecure.dlo"
+      Delete "$1\mxbsecure.dir"
+      Goto plugins_next
+    plugins_close:
+      FileClose $0
+      Delete "$INSTDIR\installed-plugin-dirs.txt"
+    plugins_done:
+  ${EndIf}
 !macroend

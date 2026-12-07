@@ -455,22 +455,24 @@ impl GameSession {
         Some(std::time::Duration::from_nanos((exited - created) * 100))
     }
 
-    /// If the game has ended, say how, and consume the session. `None` means it's still up.
+    /// If the game has ended, say how, and consume the session. `Err` hands the session back
+    /// while it's still up; `Ok` carries how long it lived and its exit code, unless the app
+    /// closed it or the length is unreadable.
     ///
     /// The severity is the point: a clean quit is `info` and a crash is `warn`, so the one
     /// question a support log has to answer is answerable by grep.
-    pub fn report_if_ended(self) -> Option<Self> {
+    pub fn report_if_ended(self) -> Result<Option<(std::time::Duration, u32)>, Self> {
         // Deliberately not `?`: that would drop `self` — and with it the handle — every
         // poll the game is still up, so the exit code would never be readable.
-        let Some(code) = self.exit_code() else { return Some(self) };
-        let lived = self
-            .lifetime()
+        let Some(code) = self.exit_code() else { return Err(self) };
+        let length = self.lifetime();
+        let lived = length
             .map(|d| format!("{:.1}s", d.as_secs_f64()))
             .unwrap_or_else(|| "unknown".into());
         let pid = self.pid;
         if CLOSED_BY_APP.swap(false, std::sync::atomic::Ordering::Relaxed) {
             log::info!("[session] game closed by the app after {lived} (pid {pid})");
-            return None;
+            return Ok(None);
         }
         match describe_exit(code) {
             None => log::info!("[session] game exited cleanly after {lived} (pid {pid})"),
@@ -478,7 +480,7 @@ impl GameSession {
                 "[session] game CRASHED after {lived} — {what} (exit 0x{code:08X}, pid {pid})"
             ),
         }
-        None
+        Ok(length.map(|d| (d, code)))
     }
 }
 
@@ -1284,8 +1286,8 @@ impl GameSession {
         None
     }
 
-    pub fn report_if_ended(self) -> Option<Self> {
-        None
+    pub fn report_if_ended(self) -> Result<Option<(std::time::Duration, u32)>, Self> {
+        Ok(None)
     }
 }
 

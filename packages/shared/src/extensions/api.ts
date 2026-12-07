@@ -33,6 +33,43 @@ export const extReadAsset = (id: string, path: string) =>
   invoke<{ mime: string; base64: string }>("ext_read_asset", { id, path }).then(
     (a) => `data:${a.mime};base64,${a.base64}`,
   );
+/** One frame for a display channel (`mxb.display.draw`): raw RGBA, so it crosses as bytes. */
+export const extDisplayFrame = (channel: number, width: number, height: number, rgba: Uint8Array) =>
+  invoke<void>("display_frame", rgba, {
+    headers: { "x-channel": String(channel), "x-width": String(width), "x-height": String(height) },
+  });
+/** The hidden page at `url` as it looks now, a JPEG (`mxb.display.page`). Loads it first if needed. */
+export const extDisplayPage = (url: string) => invoke<ArrayBuffer>("display_page_frame", { url });
+export const extDisplayPageClose = () => invoke<void>("display_page_close");
+/** The hidden page goes to `url` now, even if it was there already (the tablet's Home). */
+export const extDisplayPageGo = (url: string) => invoke<void>("display_page_go", { url });
+export const extDisplayPageBack = () => invoke<void>("display_page_back");
+/** Where the hidden page is now, for the tablet's address bar. */
+export const extDisplayPageUrl = () => invoke<string | null>("display_page_url");
+/** Cursor and keys for the hidden page; `x` and `y` are 0..1 across it, `mods` 1 shift, 2 ctrl, 4 alt. */
+export type PageInput =
+  | { type: "mouse"; action: "move" | "down" | "up"; x: number; y: number; button: number; mods: number }
+  | { type: "wheel"; x: number; y: number; delta: number; mods: number }
+  | { type: "key"; down: boolean; vk: number; mods: number }
+  | { type: "text"; text: string };
+export const extDisplayPageInput = (input: PageInput[]) => invoke<void>("display_page_input", { input });
+/** What the rider did with the cursor and keys on the displays in the game since the last call:
+ * `kind` 1 move, 2 button down, 3 button up, 4 wheel, 5 key down, 6 key up, 7 text; `u` and `v`
+ * 0..1 from the picture's top left. */
+export interface DisplayInput {
+  channel: number;
+  kind: number;
+  u: number;
+  v: number;
+  button: number;
+  mods: number;
+  vk: number;
+  wheel: number;
+  text: string;
+}
+export const extDisplayInput = () => invoke<DisplayInput[]>("display_input");
+/** Presses of the display buttons in the game so far, [next, previous] (`mxb.display.onButton`). */
+export const extDisplayPresses = () => invoke<[number, number]>("display_presses");
 /** MXB Coach's sessions, shaped for extensions. The bridge gates it behind `coach.read`. */
 export const extCoachSessions = () => invoke<import("./data").ExtCoachSession[]>("ext_coach_sessions");
 // --- the marketplace --------------------------------------------------------------------

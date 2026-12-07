@@ -1,0 +1,24 @@
+[package]
+name = "mxb-mcp"
+version = "0.1.0"
+description = "Stdio bridge for MXB App's local HTTP MCP endpoint."
+edition = "2021"
+authors = ["Sean Dahan (Frostn1)"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Frostn1/mxb-sdk"
+homepage = "https://github.com/Frostn1/mxb-sdk"
+documentation = "https://docs.rs/mxb-mcp"
+keywords = ["mx-bikes", "mcp", "json-rpc", "gamedev"]
+categories = ["game-development", "command-line-utilities"]
+publish = false
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread"] }
+
+[[bin]]
+name = "mxb-mcp"
+path = "src/bin/mxb-mcp.rs"
+

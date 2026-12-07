@@ -126,6 +126,33 @@ pub struct Repaired {
     pub bytes: usize,
 }
 
+/// A read-only pass over every trainer that would be changed by [`repair_all`].
+pub fn inspect_all(profiles_dir: &Path) -> Vec<Repaired> {
+    let mut found = Vec::new();
+    for dir in trainer_dirs(profiles_dir) {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || !is_trainer_file(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            match entry.metadata() {
+                Ok(m) if m.len() <= 8 * 1024 * 1024 => {}
+                _ => continue,
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if let Verdict::Dirty { name, bytes, .. } = inspect(&bytes) {
+                found.push(Repaired { path, name, bytes });
+            }
+        }
+    }
+    found
+}
+
 fn is_trainer_file(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".trn")
 }
@@ -154,7 +181,9 @@ fn trainer_dirs(profiles_dir: &Path) -> Vec<PathBuf> {
 pub fn repair_all(profiles_dir: &Path, backup: &dyn Fn(&Path)) -> Vec<Repaired> {
     let mut fixed = Vec::new();
     for dir in trainer_dirs(profiles_dir) {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if !path.is_file() || !is_trainer_file(&entry.file_name().to_string_lossy()) {
@@ -166,9 +195,15 @@ pub fn repair_all(profiles_dir: &Path, backup: &dyn Fn(&Path)) -> Vec<Repaired> 
                 Ok(m) if m.len() <= 8 * 1024 * 1024 => {}
                 _ => continue,
             }
-            let Ok(bytes) = std::fs::read(&path) else { continue };
-            let Verdict::Dirty { name, bytes: dirty, .. } = inspect(&bytes) else { continue };
-            let Some(repaired) = repair(&bytes) else { continue };
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Verdict::Dirty { name, bytes: dirty, .. } = inspect(&bytes) else {
+                continue;
+            };
+            let Some(repaired) = repair(&bytes) else {
+                continue;
+            };
 
             // Order matters, because the backup is a *move* to the recycle bin and not a
             // copy. Write the repaired file beside the original first, so a disk that is
@@ -204,9 +239,9 @@ pub fn repair_all(profiles_dir: &Path, backup: &dyn Fn(&Path)) -> Vec<Repaired> 
     fixed
 }
 
-
 /// Event the UI listens on when files were repaired.
 pub const EVENT: &str = "trainers-repaired";
+pub const NEEDED_EVENT: &str = "trainer-repair-needed";
 
 /// What the player is told, once, after a repair.
 #[derive(Debug, Clone, serde::Serialize, Default)]
@@ -218,18 +253,40 @@ pub struct Report {
     pub examples: Vec<String>,
 }
 
+/// Read-only repair status exposed to the UI.
+#[derive(Debug, Clone, serde::Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub count: usize,
+    pub files: Vec<String>,
+}
+
+pub fn status(cfg: &crate::config::AppConfig) -> Status {
+    let dirty = inspect_all(&cfg.profiles_dir());
+    Status {
+        count: dirty.len(),
+        files: dirty
+            .iter()
+            .map(|f| f.path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            .collect(),
+    }
+}
+
+/// Detect only and tell the UI. Session watching must never rewrite trainer files by itself.
+pub fn detect_and_report(app: &tauri::AppHandle, cfg: &crate::config::AppConfig) {
+    use tauri::Emitter;
+    let _ = app.emit(NEEDED_EVENT, status(cfg));
+}
+
 /// Repair the trainers under this config's profiles folder, and tell the UI if any changed.
 ///
-/// Called when the game is **not** running: at app start, and when a session ends. The
-/// damage is written when the game saves a trainer, which is when you finish riding a
-/// track, so the moment after a session is exactly when a fresh one appears — and the
-/// moment before the next launch is when it would have crashed.
+/// Called only after the player presses Repair and only while the game is not running.
 ///
 /// Silent when there is nothing to do, which is the common case.
-pub fn repair_and_report(app: &tauri::AppHandle, cfg: &crate::config::AppConfig) {
+pub fn repair_and_report(app: &tauri::AppHandle, cfg: &crate::config::AppConfig) -> Status {
     let dir = cfg.profiles_dir();
     if !dir.is_dir() {
-        return;
+        return Status::default();
     }
     // To the recycle bin, not overwritten in place. The player can put any of these back
     // without us, which is the only reason it is defensible to edit their files unasked.
@@ -239,7 +296,7 @@ pub fn repair_and_report(app: &tauri::AppHandle, cfg: &crate::config::AppConfig)
         }
     });
     if fixed.is_empty() {
-        return;
+        return Status::default();
     }
     // Named, not counted: a bundle sent weeks later is the only record of what was changed
     // in somebody's profile, and "three files" is not a record.
@@ -248,18 +305,22 @@ pub fn repair_and_report(app: &tauri::AppHandle, cfg: &crate::config::AppConfig)
         "trainers: repaired {} file(s) ({cleared} byte(s) of leftover memory in total) that \
          could have crashed the game at track load: {}",
         fixed.len(),
-        fixed
-            .iter()
-            .map(|f| f.path.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
+        fixed.iter().map(|f| f.path.display().to_string()).collect::<Vec<_>>().join(", ")
     );
     let mut examples: Vec<String> = fixed.iter().map(|f| f.name.clone()).collect();
+    let result = Status {
+        count: fixed.len(),
+        files: fixed
+            .iter()
+            .map(|f| f.path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            .collect(),
+    };
     examples.sort();
     examples.dedup();
     examples.truncate(3);
     use tauri::Emitter;
     let _ = app.emit(EVENT, &Report { count: fixed.len(), examples });
+    result
 }
 
 #[cfg(test)]

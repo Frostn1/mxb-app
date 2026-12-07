@@ -348,6 +348,9 @@ pub fn tick(app: &tauri::AppHandle) {
     crate::statedump::dump_once();
 
     let cfg = crate::config::load_or_detect(app).unwrap_or_default();
+    if !cfg.send_diagnostics {
+        return;
+    }
     let token = cfg.cp_token.trim().to_string();
     // Nothing to report to. Enrolment is what gives a report somewhere to go.
     if token.is_empty() {
@@ -383,7 +386,11 @@ pub fn tick(app: &tauri::AppHandle) {
     // value rather than on a file being present, so it is folded into the digest below — a
     // trainer that flips a coefficient between two heartbeats is a fresh report, not a wait.
     let (build, state_digests) =
-        if available { crate::stateinvariants::look(&token) } else { (String::new(), Vec::new()) };
+        if available {
+            crate::stateinvariants::look(&token, cfg.send_diagnostics)
+        } else {
+            (String::new(), Vec::new())
+        };
 
     let digest = digest(available, &modules, &regions, threads, &files, &build, &state_digests);
     let due = match last_sent().lock() {

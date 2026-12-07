@@ -15,12 +15,14 @@ export const PERMISSIONS = [
   "servers.read",
   "friends.presence",
   "game.state",
+  "game.read",
   "presets.read",
   "coach.read",
   "studio.launch",
   "network",
   "openExternal",
   "mcp.tools",
+  "display.write",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -38,9 +40,15 @@ export const METHOD_PERMISSION: Record<string, Permission> = {
   "servers.list": "servers.read",
   "friends.list": "friends.presence",
   "game.state": "game.state",
+  "game.read": "game.read",
+  "game.stream": "game.read",
+  "game.track": "game.read",
   "presets.list": "presets.read",
   "coach.sessions": "coach.read",
   "studio.open": "studio.launch",
   "ui.openExternal": "openExternal",
   "mcp.result": "mcp.tools",
+  "display.draw": "display.write",
+  "display.screens": "display.write",
+  "display.page": "display.write",
 };

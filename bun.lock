@@ -6,6 +6,7 @@
       "name": "frost-monorepo",
       "devDependencies": {
         "@eslint/js": "^9.14.0",
+        "@types/node": "^22.0.0",
         "eslint": "^9.14.0",
         "eslint-plugin-react": "^7.37.2",
         "eslint-plugin-react-hooks": "^7.1.1",
@@ -14,57 +15,9 @@
         "typescript-eslint": "^8.13.0",
       },
     },
-    "apps/cinema": {
-      "name": "@frost/cinema",
-      "version": "0.1.0",
-      "dependencies": {
-        "@frost/shared": "*",
-        "@tauri-apps/api": "^2.1.1",
-        "@tauri-apps/plugin-dialog": "^2.2.0",
-        "@tauri-apps/plugin-process": "^2.3.1",
-        "@tauri-apps/plugin-shell": "^2.2.0",
-        "lucide-react": "^1.24.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "sonner": "^2.0.7",
-      },
-      "devDependencies": {
-        "@tailwindcss/vite": "^4.3.2",
-        "@tauri-apps/cli": "^2.1.0",
-        "@types/react": "^18.3.12",
-        "@types/react-dom": "^18.3.1",
-        "@vitejs/plugin-react": "^4.3.3",
-        "vite": "^5.4.10",
-      },
-    },
-    "apps/coach": {
-      "name": "@frost/coach",
-      "version": "0.1.27",
-      "dependencies": {
-        "@frost/shared": "*",
-        "@tauri-apps/api": "^2.1.1",
-        "@tauri-apps/plugin-clipboard-manager": "^2.3.3",
-        "@tauri-apps/plugin-dialog": "^2.2.0",
-        "@tauri-apps/plugin-process": "^2.3.1",
-        "@tauri-apps/plugin-shell": "^2.2.0",
-        "@tauri-apps/plugin-updater": "^2.10.1",
-        "lucide-react": "^1.24.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "sonner": "^2.0.7",
-      },
-      "devDependencies": {
-        "@tailwindcss/vite": "^4.3.2",
-        "@tauri-apps/cli": "^2.1.0",
-        "@types/react": "^18.3.12",
-        "@types/react-dom": "^18.3.1",
-        "@vitejs/plugin-react": "^4.3.3",
-        "vite": "^5.4.10",
-      },
-    },
     "apps/manager": {
       "name": "@frost/manager",
-      "version": "0.20.6",
+      "version": "0.20.10",
       "dependencies": {
         "@frost/shared": "*",
         "@radix-ui/react-alert-dialog": "^1.1.19",
@@ -110,62 +63,44 @@
         "vite": "^5.4.10",
       },
     },
-    "apps/servers": {
-      "name": "@frost/servers",
+    "packages/mxb-core": {
+      "name": "@mxb/core",
+      "version": "0.1.0",
+    },
+    "packages/mxb-extensions": {
+      "name": "@mxb/extensions",
+      "version": "0.1.0",
+    },
+    "packages/mxb-game": {
+      "name": "@mxb/game",
+      "version": "1.2.0",
+      "bin": {
+        "mxb-game-mcp": "./bin/mxb-game-mcp.mjs",
+      },
+      "dependencies": {
+        "@mxb/mcp": "workspace:*",
+      },
+    },
+    "packages/mxb-mcp": {
+      "name": "@mxb/mcp",
+      "version": "0.1.0",
+      "bin": {
+        "mxb-mcp": "./bin/mxb-mcp.mjs",
+      },
+    },
+    "packages/mxb-plugins": {
+      "name": "@mxb/plugins",
+      "version": "0.1.0",
+    },
+    "packages/mxb-sdk": {
+      "name": "@mxb/sdk",
       "version": "0.1.0",
       "dependencies": {
-        "@frost/mxbsecure-ui": "*",
-        "@tauri-apps/api": "^2.1.1",
-        "@tauri-apps/plugin-dialog": "^2.2.0",
-        "lucide-react": "^1.24.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-      },
-      "devDependencies": {
-        "@tailwindcss/vite": "^4.3.2",
-        "@tauri-apps/cli": "^2.1.0",
-        "@types/react": "^18.3.12",
-        "@types/react-dom": "^18.3.1",
-        "@vitejs/plugin-react": "^4.3.3",
-        "jsdom": "^25.0.1",
-        "tailwindcss": "^4.3.2",
-        "vite": "^5.4.10",
-        "vitest": "^2.1.0",
-      },
-    },
-    "apps/studio": {
-      "name": "@frost/studio",
-      "version": "0.10.0",
-      "dependencies": {
-        "@frost/shared": "*",
-        "@tauri-apps/api": "^2.1.1",
-        "@tauri-apps/plugin-dialog": "^2.2.0",
-        "@tauri-apps/plugin-process": "^2.3.1",
-        "@tauri-apps/plugin-shell": "^2.2.0",
-        "@tauri-apps/plugin-updater": "^2.10.1",
-        "lucide-react": "^1.24.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "sonner": "^2.0.7",
-      },
-      "devDependencies": {
-        "@tailwindcss/vite": "^4.3.2",
-        "@tauri-apps/cli": "^2.1.0",
-        "@types/react": "^18.3.12",
-        "@types/react-dom": "^18.3.1",
-        "@vitejs/plugin-react": "^4.3.3",
-        "vite": "^5.4.10",
-      },
-    },
-    "packages/mxbsecure-ui": {
-      "name": "@frost/mxbsecure-ui",
-      "version": "0.0.0",
-      "dependencies": {
-        "@fontsource/geist-mono": "^5.3.0",
-        "react": "^18.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^18.3.12",
+        "@mxb/core": "workspace:*",
+        "@mxb/extensions": "workspace:*",
+        "@mxb/game": "workspace:*",
+        "@mxb/mcp": "workspace:*",
+        "@mxb/plugins": "workspace:*",
       },
     },
     "packages/shared": {
@@ -330,20 +265,15 @@
 
     "@fontsource/geist-mono": ["@fontsource/geist-mono@5.3.0", "", {}, "sha512-UtJ1BBBCVpMYdIcW7nEB45UAoAw5M53ZXs2t0ciPW+IokuAAIc56M8+kW5tXbRJCTpDw4XTtU7proT6NdQAHTg=="],
 
-    "@frost/cinema": ["@frost/cinema@workspace:apps/cinema"],
 
-    "@frost/coach": ["@frost/coach@workspace:apps/coach"],
 
 
     "@frost/manager": ["@frost/manager@workspace:apps/manager"],
 
-    "@frost/mxbsecure-ui": ["@frost/mxbsecure-ui@workspace:packages/mxbsecure-ui"],
 
-    "@frost/servers": ["@frost/servers@workspace:apps/servers"],
 
     "@frost/shared": ["@frost/shared@workspace:packages/shared"],
 
-    "@frost/studio": ["@frost/studio@workspace:apps/studio"],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
@@ -368,6 +298,18 @@
     "@mediapipe/tasks-vision": ["@mediapipe/tasks-vision@0.10.17", "", {}, "sha512-CZWV/q6TTe8ta61cZXjfnnHsfWIdFhms03M9T7Cnd5y2mdpylJM0rF1qRq+wsQVRMLz1OYPVEBU9ph2Bx8cxrg=="],
 
     "@monogrid/gainmap-js": ["@monogrid/gainmap-js@3.4.0", "", { "dependencies": { "promise-worker-transferable": "^1.0.4" }, "peerDependencies": { "three": ">= 0.159.0" } }, "sha512-2Z0FATFHaoYJ8b+Y4y4Hgfn3FRFwuU5zRrk+9dFWp4uGAdHGqVEdP7HP+gLA3X469KXHmfupJaUbKo1b/aDKIg=="],
+
+    "@mxb/core": ["@mxb/core@workspace:packages/mxb-core"],
+
+    "@mxb/extensions": ["@mxb/extensions@workspace:packages/mxb-extensions"],
+
+    "@mxb/game": ["@mxb/game@workspace:packages/mxb-game"],
+
+    "@mxb/mcp": ["@mxb/mcp@workspace:packages/mxb-mcp"],
+
+    "@mxb/plugins": ["@mxb/plugins@workspace:packages/mxb-plugins"],
+
+    "@mxb/sdk": ["@mxb/sdk@workspace:packages/mxb-sdk"],
 
     "@parcel/watcher": ["@parcel/watcher@2.5.6", "", { "dependencies": { "detect-libc": "^2.0.3", "is-glob": "^4.0.3", "node-addon-api": "^7.0.0", "picomatch": "^4.0.3" }, "optionalDependencies": { "@parcel/watcher-android-arm64": "2.5.6", "@parcel/watcher-darwin-arm64": "2.5.6", "@parcel/watcher-darwin-x64": "2.5.6", "@parcel/watcher-freebsd-x64": "2.5.6", "@parcel/watcher-linux-arm-glibc": "2.5.6", "@parcel/watcher-linux-arm-musl": "2.5.6", "@parcel/watcher-linux-arm64-glibc": "2.5.6", "@parcel/watcher-linux-arm64-musl": "2.5.6", "@parcel/watcher-linux-x64-glibc": "2.5.6", "@parcel/watcher-linux-x64-musl": "2.5.6", "@parcel/watcher-win32-arm64": "2.5.6", "@parcel/watcher-win32-ia32": "2.5.6", "@parcel/watcher-win32-x64": "2.5.6" } }, "sha512-tmmZ3lQxAe/k/+rNnXQRawJ4NjxO2hqiOLTHvWchtGZULp4RyFeh6aU4XdOYBFe2KE1oShQTv4AblOs2iOrNnQ=="],
 
@@ -648,6 +590,8 @@
     "@types/estree": ["@types/estree@1.0.9", "", {}, "sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg=="],
 
     "@types/json-schema": ["@types/json-schema@7.0.15", "", {}, "sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA=="],
+
+    "@types/node": ["@types/node@22.20.5", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA=="],
 
     "@types/offscreencanvas": ["@types/offscreencanvas@2019.7.3", "", {}, "sha512-ieXiYmgSRXUDeOntE1InxjWyvEelZGP63M+cGuquuRLuIKKT1osnkXjxev9B7d1nXSug5vpunx+gNlbVxMlC9A=="],
 
@@ -1372,6 +1316,8 @@
     "typescript-eslint": ["typescript-eslint@8.63.0", "", { "dependencies": { "@typescript-eslint/eslint-plugin": "8.63.0", "@typescript-eslint/parser": "8.63.0", "@typescript-eslint/typescript-estree": "8.63.0", "@typescript-eslint/utils": "8.63.0" }, "peerDependencies": { "eslint": "^8.57.0 || ^9.0.0 || ^10.0.0", "typescript": ">=4.8.4 <6.1.0" } }, "sha512-xgwXyzG4sK9ALkBxbyGkTMMOS+imnW65iPhxCQMK83KhxyoDNW7l+IDqEf9vMdoUidHpOoS967RCq4eMiTexwQ=="],
 
     "unbox-primitive": ["unbox-primitive@1.1.0", "", { "dependencies": { "call-bound": "^1.0.3", "has-bigints": "^1.0.2", "has-symbols": "^1.1.0", "which-boxed-primitive": "^1.1.1" } }, "sha512-nWJ91DjeOkej/TA8pXQ3myruKpKEYgqvpw9lz4OPHj/NWFNluYrjbz9j01CJ8yKQd2g4jFoOkINCTW2I5LEEyw=="],
+
+    "undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "update-browserslist-db": ["update-browserslist-db@1.2.3", "", { "dependencies": { "escalade": "^3.2.0", "picocolors": "^1.1.1" }, "peerDependencies": { "browserslist": ">= 4.21.0" }, "bin": "cli.js" }, "sha512-Js0m9cx+qOgDxo0eMiFGEueWztz+d4+M3rGlmKPT+T4IS/jP4ylw3Nwpu6cpTTP8R1MAC1kF4VbdLt3ARf209w=="],
 

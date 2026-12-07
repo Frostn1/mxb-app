@@ -36,6 +36,7 @@ import {
   MODS_SORTS,
   fromModSummary,
   sortMerged,
+  sourceAfterCategory,
   storeRootsFor,
   toModSort,
   type MergedMod,
@@ -241,11 +242,11 @@ export default function Mods({
         // Shop have unrelated trees, so leaving them merged made a narrow choice such as
         // Track Assets look like the unchanged All list. A category choice therefore names
         // both the source and its category.
-        if (source === "all") setSource("mods");
+        setSource(sourceAfterCategory(source, id, modType.categoryId));
         listing.setCategoryId(id);
       }
     },
-    [store, active, listing, source],
+    [store, active, listing, source, modType],
   );
 
   const selectType = useCallback(
@@ -364,7 +365,16 @@ export default function Mods({
         {/* Where it comes from reads before what you are looking at, so it sits at the head
             of the bar rather than trailing the search and sort that act on the result. */}
         <ContextBarLeft>
-          <SourceFilter options={sources} value={source} onChange={setSource} />
+          <SourceFilter
+            options={sources}
+            value={source}
+            onChange={(s) => {
+              // Back to every source is back to every category: an mxb-mods category kept
+              // the merged grid narrowed with nothing on screen saying so.
+              if (s === "all") listing.setCategoryId(modType.categoryId);
+              setSource(s);
+            }}
+          />
         </ContextBarLeft>
 
         <ContextBarRight>

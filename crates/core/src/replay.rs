@@ -112,6 +112,9 @@ pub enum TakeState {
     /// The mod is loaded and nothing is being flown.
     #[default]
     Idle,
+    /// A replay is open in the game and nothing is being flown yet. Written by MXB Replay
+    /// 1.0.3 and later, so the Studio can tell "start a replay" apart from "you're in one".
+    Replay,
 }
 
 /// The take signal: what the mod says it is doing, and enough about it to name a file.
@@ -397,6 +400,12 @@ mod tests {
 
     /// A take that has never beaten at all is not a take. Without this a `take.json` left on
     /// disk by a previous session reads as a live one the moment the Studio opens.
+    #[test]
+    fn the_replay_state_is_read() {
+        let take: Take = serde_json::from_str(r#"{"v":1,"state":"replay","beatAt":5}"#).unwrap();
+        assert_eq!(take.state, TakeState::Replay);
+    }
+
     #[test]
     fn a_take_with_no_heartbeat_at_all_is_over() {
         assert!(Take::default().is_stale(0));

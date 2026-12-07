@@ -1,20 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Box, ExternalLink, Lock, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Box, ExternalLink, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@frost/shared/Components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@frost/shared/Components/ui/dialog";
 import { ViewerPanel } from "@frost/shared/Components/Viewer/ViewerPanel";
-import { useConfig } from "@frost/shared/Context/Config";
 import { launchStudio, studioInstall } from "@frost/shared/api/mods";
-import {
-  bikeLocked,
-  pickedModel,
-  previewIssues,
-  type Scans,
-} from "@frost/shared/lib/presets";
-import { useGearPaints } from "@frost/shared/lib/useGearPaints";
+import type { Scans } from "@frost/shared/lib/presets";
 import type { Preset } from "@frost/shared/types";
 import { useT } from "@/i18n";
+import PresetIssues from "./PresetIssues";
+import { usePresetScene } from "./usePresetScene";
 
 interface PresetPreviewProps {
   preset: Preset;
@@ -33,22 +28,8 @@ interface PresetPreviewProps {
  */
 export default function PresetPreview({ preset, bike, scans, onClose }: PresetPreviewProps) {
   const t = useT();
-  const { bikePreview } = useConfig();
   const { loadout } = preset;
-  // Packed gear paints count as installed — the library scan can't see inside a `.pkz`.
-  const { missingFor } = useGearPaints(loadout);
-  const issues = useMemo(
-    () => previewIssues(loadout, scans, (slot) => missingFor(slot, bike, scans)),
-    [loadout, scans, missingFor, bike],
-  );
-  const lockedBike = bikeLocked(bike, scans);
-  const showBike = bikePreview && !!bike && !lockedBike;
-  // An empty model-swap slot leaves the bike as it is, so draw what's on it now.
-  const variant = pickedModel(bike, loadout, scans) || "Stock";
-  // Only a pack that's on disk can be drawn; a built-in name or a missing one falls back to
-  // the bike's own, and the note below says which.
-  const tyres =
-    scans?.tyres.find((n) => n.toLowerCase() === loadout.tyres.toLowerCase()) ?? "";
+  const scene = usePresetScene(loadout, bike, scans);
 
   // Only offered where the Studio is actually installed — a link that can only fail isn't one.
   const [hasStudio, setHasStudio] = useState(false);
@@ -104,50 +85,15 @@ export default function PresetPreview({ preset, bike, scans, onClose }: PresetPr
           <ViewerPanel
             readOnly
             loadout={loadout}
-            riderOnly={!showBike}
-            bikeId={showBike ? bike : undefined}
-            bikeVariant={variant}
-            tyres={tyres}
+            riderOnly={!scene.showBike}
+            bikeId={scene.showBike ? bike : undefined}
+            bikeVariant={scene.variant}
+            tyres={scene.tyres}
             className="min-h-0 flex-1 rounded-none border-0"
           />
         </div>
 
-        {(issues.length > 0 || lockedBike || !bike) && (
-          <ul className="flex flex-none flex-wrap gap-1.5 border-t border-border px-4 py-2.5 text-[11.5px]">
-            {!bike && (
-              <li className="flex items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 text-muted-foreground">
-                <AlertTriangle className="size-3.5 flex-none" />
-                {t("presets.previewNoBike")}
-              </li>
-            )}
-            {lockedBike && (
-              <li className="flex items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 text-muted-foreground">
-                <Lock className="size-3.5 flex-none" />
-                {t("presets.previewBikeLocked", { bike })}
-              </li>
-            )}
-            {issues.map(({ slot, kind }) => (
-              <li
-                key={slot.key}
-                title={loadout[slot.key]}
-                className={
-                  kind === "locked"
-                    ? "flex items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 text-muted-foreground"
-                    : "flex items-center gap-1.5 rounded-md bg-warning/10 px-2 py-1 text-warning"
-                }
-              >
-                {kind === "locked" ? (
-                  <Lock className="size-3.5 flex-none" />
-                ) : (
-                  <AlertTriangle className="size-3.5 flex-none" />
-                )}
-                {t(kind === "locked" ? "presets.previewLocked" : "presets.previewMissing", {
-                  part: t(slot.label),
-                })}
-              </li>
-            ))}
-          </ul>
-        )}
+        <PresetIssues loadout={loadout} bike={bike} lockedBike={scene.lockedBike} issues={scene.issues} />
       </DialogContent>
     </Dialog>
   );

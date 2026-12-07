@@ -2,8 +2,15 @@
 name = "mxb-content"
 version = "0.1.0"
 description = "Headless readers for MX Bikes content containers and terrain descriptors."
-authors = ["Frost"]
 edition = "2021"
+authors = ["Sean Dahan (Frostn1)"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Frostn1/mxb-sdk"
+homepage = "https://github.com/Frostn1/mxb-sdk"
+documentation = "https://docs.rs/mxb-content"
+keywords = ["mx-bikes", "modding", "pkz", "gamedev"]
+categories = ["game-development", "parser-implementations"]
 publish = false
 
 [dependencies]

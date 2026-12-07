@@ -17,3 +17,6 @@ extensions/** text eol=lf
 extensions/**/*.png binary
 extensions/**/*.webp binary
 extensions/**/*.woff2 binary
+extensions/**/*.gif binary
+extensions/**/*.mp4 binary
+extensions/**/*.webm binary

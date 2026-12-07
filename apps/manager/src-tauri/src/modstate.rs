@@ -304,7 +304,17 @@ pub fn plan(cfg: &AppConfig, preset: &Preset, sound_bikes: &[String]) -> anyhow:
         ..Default::default()
     };
 
+    // A race needs a track. A preset that names none (it pins a bike, say) has no say over
+    // tracks: setting every one aside left the game with an empty track list, which a player
+    // reported as "it deleted all my tracks".
+    let names_track = preset
+        .content
+        .as_ref()
+        .is_some_and(|c| c.tracks.iter().any(|t| !t.trim().is_empty()));
     for m in mods {
+        if m.category == "track" && !names_track {
+            continue;
+        }
         let kept = is_kept(&keys, &m.rel);
         if kept {
             if !m.enabled {
@@ -860,6 +870,30 @@ mod tests {
         let again = apply(&cfg, &plan(&cfg, &p, &[]).unwrap());
         assert_eq!(again.touched(), 0, "{:?}", again.failed);
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_preset_naming_no_track_leaves_every_track_alone() {
+        let root = tmp("no-track");
+        touch(&root.join("mods/tracks/RedBud.pkz"));
+        touch(&root.join("mods/tracks/Practice.pkz"));
+        touch(&root.join("mxbapp_disabled/tracks/Parked.pkz"));
+        touch(&root.join("mods/bikes/OEM Pack.pkz"));
+        touch(&root.join("mods/bikes/Some Other Bike.pkz"));
+        let cfg = cfg_at(&root);
+        let p = preset(
+            "Bike only",
+            PresetContent { tracks: vec![], keep: vec!["mods/bikes/OEM Pack.pkz".into()] },
+        );
+
+        let plan = plan(&cfg, &p, &[]).unwrap();
+        let touched: Vec<&str> = plan.disable.iter().chain(&plan.enable).map(|m| m.name.as_str()).collect();
+        assert_eq!(touched, ["Some Other Bike.pkz"]);
+        apply(&cfg, &plan);
+        assert!(root.join("mods/tracks/RedBud.pkz").is_file());
+        assert!(root.join("mods/tracks/Practice.pkz").is_file());
+        assert!(root.join("mxbapp_disabled/tracks/Parked.pkz").is_file(), "a track parked by hand stays parked");
         let _ = fs::remove_dir_all(&root);
     }
 

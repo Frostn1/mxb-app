@@ -117,7 +117,10 @@ pub fn reset() {
 /// One process handle does all of it: the PE header for the fingerprint, and the named regions
 /// for the digests. The fingerprint is the same one [`crate::peident`] produces for any mapped
 /// image, so it is exactly what the control plane's `state_regions.build_fp` is keyed on.
-pub fn look(token: &str) -> (String, Vec<Digest>) {
+pub fn look(token: &str, send_diagnostics: bool) -> (String, Vec<Digest>) {
+    if !send_diagnostics {
+        return (String::new(), Vec::new());
+    }
     let Some(probe) = crate::gameproc::GameProbe::open() else {
         return (String::new(), Vec::new());
     };

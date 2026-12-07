@@ -79,18 +79,6 @@ pub fn watch_viewer_source(
     paintwatch::watch_source(&app, &watcher, source.as_deref());
 }
 
-#[tauri::command]
-pub async fn unpack_pkz(path: String, out_dir: String) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || unpack_pkz_blocking(path, out_dir))
-        .await
-        .map_err(|e| format!("unpack_pkz task failed: {e}"))?
-}
-
-pub fn unpack_pkz_blocking(path: String, out_dir: String) -> Result<Vec<String>, String> {
-    pkz::extract(std::path::Path::new(&path), std::path::Path::new(&out_dir))
-        .map_err(|e| format!("{e:#}"))
-}
-
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BikePaint {
@@ -1391,6 +1379,30 @@ pub fn compact_to_submeshes(n: &mut edf::EdfNode) {
 pub fn read_bike_file(path: &std::path::Path) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
     Some(pkz::read_sidecar_blob(&bytes).unwrap_or(bytes))
+}
+
+/// Whether any file [`gather_bike_files`] would hand back for `p` comes out of a lock: a
+/// locked (KCOL/3KCL) archive, the archive a bike folder packs its files in, or a sealed file.
+/// Drawing such a bike is fine; anything that writes its files back out must refuse it.
+pub fn bike_needs_sidecar(p: &std::path::Path) -> bool {
+    let sealed = |bytes: &[u8]| pkz::is_sidecar_blob(bytes);
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkz")) {
+        return !pkz::is_plain_zip(p)
+            || pkz::read_selected(p, wanted_bike_file)
+                .map_or(true, |files| files.iter().any(|(_, d)| sealed(d)));
+    }
+    if p.is_dir() {
+        if packed_bike(p).is_some_and(|k| bike_needs_sidecar(&k)) {
+            return true;
+        }
+        let Ok(rd) = std::fs::read_dir(p) else { return true };
+        return rd.flatten().map(|e| e.path()).any(|f| {
+            f.is_file()
+                && f.file_name().and_then(|n| n.to_str()).is_some_and(wanted_bike_file)
+                && std::fs::read(&f).is_ok_and(|b| sealed(&b))
+        });
+    }
+    std::fs::read(p).is_ok_and(|b| sealed(&b))
 }
 
 pub fn gather_bike_files(p: &std::path::Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {

@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-web",
+  "name": "Display: Web",
+  "version": "1.1.0",
+  "author": "Frost",
+  "description": "A real web page, live, on the tablet on your bike (frost_custom5 parts, 512x256). MXB App loads it in a hidden browser and draws it up to 30 times a second while this screen is showing. Point at it in the game to use it like a tablet: click, scroll and type, with Back, Home and an address bar along the top. Set the home page in this extension's settings.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-web",
+  "permissions": ["display.write"],
+  "categories": ["game"],
+  "tags": ["display", "web", "browser", "live"],
+  "contributes": {
+    "main": "main.html",
+    "settings": [
+      {
+        "key": "url",
+        "type": "string",
+        "label": "Page on the tablet (press Enter)",
+        "default": "https://time.gov/"
+      }
+    ]
+  }
+}

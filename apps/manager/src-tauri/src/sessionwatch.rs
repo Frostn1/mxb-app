@@ -60,17 +60,16 @@ pub fn start(app: &AppHandle) {
         {
             let cfg = crate::config::load_or_detect(&app).unwrap_or_default();
             send_crash_reports(&app, &cfg).await;
-            // And the crash the game has not had yet: a trainer file carrying leftover
-            // memory takes it down at track load. Before the first launch of this run is
-            // the moment to clear it.
+            // And the crash the game has not had yet: detect trainer files carrying leftover
+            // memory and let the UI offer the repair. This pass never writes them.
             //
             // Only while the game is down. A running game holds its own idea of these
-            // files and rewrites them when it exits, so repairing underneath it would be
-            // both undone and, for the file it has open, a rename it could fight. The app
+            // files and rewrites them when it exits, so inspecting underneath it could race
+            // the file it has open. The app
             // is normally started before the game; when it is not, the session-end pass
             // below catches everything anyway.
             if !gameproc::is_game_running() {
-                crate::trainerfix::repair_and_report(&app, &cfg);
+                crate::trainerfix::detect_and_report(&app, &cfg);
             }
         }
 
@@ -113,7 +112,17 @@ pub fn start(app: &AppHandle) {
             // Checked every pass, not only when the poll says the game is gone: the handle
             // is what knows the process ended, and it knows it exactly.
             if let Some(open) = session.take() {
-                session = open.report_if_ended();
+                match open.report_if_ended() {
+                    Err(open) => session = Some(open),
+                    Ok(Some((lived, code))) => {
+                        let handle = app.clone();
+                        let _ = tauri::async_runtime::spawn_blocking(move || {
+                            crate::launchguard::on_ended(&handle, lived, code)
+                        })
+                        .await;
+                    }
+                    Ok(None) => {}
+                }
             }
 
             if started {
@@ -178,8 +187,8 @@ pub fn start(app: &AppHandle) {
                 // nothing is competing for the disk.
                 send_crash_reports(&app, &cfg).await;
                 // The session just wrote its trainers, and that write is where the damage
-                // gets in. Clear it now rather than on the load screen that would crash.
-                crate::trainerfix::repair_and_report(&app, &cfg);
+                // gets in. Detect it now and offer a repair before the next track load.
+                crate::trainerfix::detect_and_report(&app, &cfg);
                 // Race mode set mods aside for this session; the game is gone, so they come
                 // back now. Only what its journal lists: the player's own parked mods stay.
                 let handle = app.clone();
@@ -220,6 +229,9 @@ mod tests {
 /// Here rather than inline because both callers want it and neither wants to know where
 /// FrostMod's folder is or which build the game on disk is.
 async fn send_crash_reports(app: &AppHandle, cfg: &crate::config::AppConfig) {
+    if !cfg.send_diagnostics {
+        return;
+    }
     let dir = crate::frostmod_manage::frostmod_dir(app);
     if !crate::crashreports::any_pending(&dir) {
         return;
@@ -232,5 +244,5 @@ async fn send_crash_reports(app: &AppHandle, cfg: &crate::config::AppConfig) {
     // with no build against it is still a site, it just cannot be compared across an update.
     let exe = std::path::PathBuf::from(cfg.install_dir()).join(cfg.game().exe);
     let build = crate::paintsync::sha256_file(&exe).unwrap_or_default();
-    crate::crashreports::flush(&version, cfg, &dir, &build).await;
+    let _ = crate::crashreports::flush(&version, cfg, &dir, &build).await;
 }

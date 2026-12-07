@@ -5,13 +5,14 @@
   "license": "LicenseRef-PolyForm-Strict-1.0.0",
   "type": "module",
   "workspaces": [
+    "packages/mxb-core",
+    "packages/mxb-extensions",
+    "packages/mxb-plugins",
+    "packages/mxb-mcp",
+    "packages/mxb-sdk",
     "packages/shared",
-    "packages/mxbsecure-ui",
-    "apps/manager",
-    "apps/studio",
-    "apps/coach",
-    "apps/servers",
-    "apps/cinema"
+    "packages/mxb-game",
+    "apps/manager"
   ],
   "scripts": {
     "dev": "cd apps/manager && bun run dev",
@@ -23,15 +24,7 @@
     "check:secure-boundary": "bun scripts/check-secure-boundary.mjs",
     "check:no-ban-guids": "bun scripts/check-no-ban-guids.mjs",
     "typecheck": "bun run --filter '*' typecheck",
-    "lint": "eslint .",
-    "dev:studio": "cd apps/studio && bun run dev",
-    "tauri:studio": "cd apps/studio && bun run tauri",
-    "dev:coach": "cd apps/coach && bun run dev",
-    "tauri:coach": "cd apps/coach && bun run tauri",
-    "dev:servers": "cd apps/servers && bun run dev",
-    "tauri:servers": "cd apps/servers && bun run tauri",
-    "dev:cinema": "cd apps/cinema && bun run dev",
-    "tauri:cinema": "cd apps/cinema && bun run tauri"
+    "lint": "eslint ."
   },
   "overrides": {
     "postcss": "^8.5.25"
@@ -41,6 +34,7 @@
     "eslint": "^9.14.0",
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "@types/node": "^22.0.0",
     "globals": "^15.12.0",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.13.0"

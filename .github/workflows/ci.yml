@@ -27,8 +27,6 @@ jobs:
       - run: bun run check:no-ban-guids
       - run: bun run typecheck
       - run: bun run lint
-      - run: bun run --filter @frost/servers test
-      - run: bun run --filter @frost/studio test
       - run: bun test apps/manager/test/extensions.test.ts
 
   rust:
@@ -37,6 +35,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      # Studio's Rust side builds on the private track generator, so it is not a workspace member
-      # here; everything else builds and tests without any private module.
+      # Everything here builds and tests without any private module.
       - run: cargo test --workspace --locked

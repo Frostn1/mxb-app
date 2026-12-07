@@ -14,8 +14,9 @@ import { Button } from "@frost/shared/Components/ui/button";
 import { Input } from "@frost/shared/Components/ui/input";
 import { Switch } from "@frost/shared/Components/ui/switch";
 import { cn } from "@frost/shared/lib/utils";
-import { useT, type TFunc, type TKey } from "@/i18n";
+import { useT } from "@/i18n";
 import {
+  friendsEnable,
   friendsHidePresence,
   friendsRemove,
   friendsRequestAccount,
@@ -28,6 +29,7 @@ import {
   type SearchResult,
 } from "../../api/friends";
 import { looksLikeCode, serverForFriend, sortFriends, type ServerRef } from "../../lib/friends";
+import FriendProfile, { FriendStatus, friendActionLabel } from "../Friends/FriendProfile";
 import type { JoinAction } from "./joinAction";
 
 const OPEN_KEY = "mxb:friendsOpen:v1";
@@ -36,18 +38,6 @@ type ActionKind = JoinAction["kind"];
 
 function errorText(e: unknown): string {
   return typeof e === "string" ? e : String(e);
-}
-
-/** `1723459200000` -> `2 minutes ago`. The paint-sync wording, which already exists in every
- *  language the app speaks. */
-function ago(t: TFunc<TKey>, at: number): string {
-  const secs = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (secs < 60) return t("sync.agoJustNow");
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return t("sync.agoMinutes", { count: mins });
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return t("sync.agoHours", { count: hours });
-  return t("sync.agoDays", { count: Math.round(hours / 24) });
 }
 
 /**
@@ -63,6 +53,7 @@ const FriendsPanel = ({
   servers,
   actionFor,
   onJoin,
+  onFindBike,
   onChanged,
 }: {
   state: FriendsState;
@@ -71,6 +62,7 @@ const FriendsPanel = ({
   /** What the main button would do for this server, so the label can say it. */
   actionFor: (server: ServerRef) => ActionKind;
   onJoin: (server: ServerRef) => void;
+  onFindBike: (bikeId: string) => void;
   /** Called after anything that changes the list, so the tab asks again. */
   onChanged: () => void;
 }) => {
@@ -91,6 +83,7 @@ const FriendsPanel = ({
   }, [open]);
 
   const [adding, setAdding] = useState(false);
+  const [profile, setProfile] = useState<string | "me" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const friends = sortFriends(state.friends);
   const online = friends.filter((f) => f.presence).length;
@@ -119,6 +112,38 @@ const FriendsPanel = ({
     });
   };
 
+  if (profile) {
+    return (
+      <FriendProfile
+        accountId={profile === "me" ? null : profile}
+        servers={servers}
+        actionFor={actionFor}
+        onJoin={onJoin}
+        onFindBike={onFindBike}
+        onBack={() => setProfile(null)}
+      />
+    );
+  }
+
+  // No account yet: nothing has been sent, and the list stays empty until the player asks.
+  if (!state.friendCode) {
+    return (
+      <section className="shrink-0 px-7 pb-4">
+        <div className="flex flex-wrap items-center gap-3 text-[12.5px] text-faint">
+          <span>{t("friends.off")}</span>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void act("enable", async () => void (await friendsEnable()))}
+            className="cursor-default rounded-md border border-input px-2.5 py-1 text-[12px] text-foreground hover:bg-card"
+          >
+            {t("friends.turnOn")}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="shrink-0 px-7 pb-4">
       <div className="mb-2 flex items-center gap-2">
@@ -137,21 +162,25 @@ const FriendsPanel = ({
             <span className="tabular-nums text-success">{t("friends.onlineCount", { count: online })}</span>
           )}
         </button>
-        <button
-          type="button"
+        {/* A labelled button, not a bare icon: players asked how to add a friend at all. */}
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 px-2 text-[11px]"
           onClick={() => {
             setOpen(true);
             setAdding((v) => !v);
           }}
-          title={t("friends.add")}
-          aria-label={t("friends.add")}
-          className="grid size-5 cursor-default place-items-center rounded-md text-faint transition-colors hover:text-foreground"
         >
           <UserPlus className="size-3.5" />
-        </button>
+          {t("friends.add")}
+        </Button>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => setProfile("me")}>
+          {t("friends.myProfile")}
+        </Button>
       </div>
 
-      {open && (
+      {(open || friends.length === 0) && (
         <div className="flex flex-col gap-3">
           {state.incoming.length > 0 && (
             <div className="flex flex-col gap-1.5">
@@ -191,7 +220,8 @@ const FriendsPanel = ({
             </div>
           )}
 
-          {adding && (
+          {/* With nobody on the list yet, adding someone is the only thing to do here. */}
+          {(adding || friends.length === 0) && (
             <AddFriend
               onDone={() => {
                 setAdding(false);
@@ -204,22 +234,31 @@ const FriendsPanel = ({
             <p className="text-[12.5px] text-faint">{t("friends.empty")}</p>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-              {friends.map((f) => (
-                <FriendCard
-                  key={f.accountId}
-                  friend={f}
-                  server={serverForFriend(f, servers)}
-                  action={(s) => actionFor(s)}
-                  busy={busy !== null}
-                  onJoin={onJoin}
-                  onRemove={() =>
-                    void act(f.accountId, async () => {
-                      await friendsRemove(f.accountId);
-                      toast.success(t("friends.removed", { name: f.riderName }));
-                    })
-                  }
-                />
-              ))}
+              {friends.map((f) => {
+                const listed = serverForFriend(f, servers);
+                const server =
+                  listed ??
+                  (f.presence?.address
+                    ? { name: f.presence.serverName, address: f.presence.address }
+                    : null);
+                return (
+                  <FriendCard
+                    key={f.accountId}
+                    friend={f}
+                    server={server}
+                    action={(s) => actionFor(s)}
+                    busy={busy !== null}
+                    onOpen={() => setProfile(f.accountId)}
+                    onJoin={onJoin}
+                    onRemove={() =>
+                      void act(f.accountId, async () => {
+                        await friendsRemove(f.accountId);
+                        toast.success(t("friends.removed", { name: f.riderName }));
+                      })
+                    }
+                  />
+                );
+              })}
             </div>
           )}
 
@@ -284,6 +323,7 @@ const FriendCard = ({
   server,
   action,
   busy,
+  onOpen,
   onJoin,
   onRemove,
 }: {
@@ -291,20 +331,14 @@ const FriendCard = ({
   server: ServerRef | null;
   action: (server: ServerRef) => ActionKind;
   busy: boolean;
+  onOpen: () => void;
   onJoin: (server: ServerRef) => void;
   onRemove: () => void;
 }) => {
   const t = useT();
   const p = friend.presence;
   const kind = server ? action(server) : null;
-  const label =
-    kind === "install"
-      ? t("friends.installJoin")
-      : kind === "wait"
-        ? t("friends.wait")
-        : kind === "join" || kind === "activate" || kind === "failed"
-          ? t("friends.join")
-          : t("friends.view");
+  const label = friendActionLabel(t, kind);
 
   return (
     <div
@@ -313,33 +347,32 @@ const FriendCard = ({
         !p && "opacity-60",
       )}
     >
-      <span
-        className={cn(
-          "relative grid size-8 shrink-0 place-items-center rounded-full bg-foreground/10 text-[13px] font-bold uppercase",
-        )}
-        aria-hidden
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 cursor-default items-center gap-3 text-left"
       >
-        {friend.riderName.slice(0, 1)}
         <span
-          className={cn(
-            "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card",
-            p ? "bg-success" : "bg-foreground/30",
-          )}
-        />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-semibold" title={friend.riderName}>
-          {friend.riderName}
-        </div>
-        <div className="truncate text-[11.5px] text-muted-foreground" title={p?.serverName}>
-          {p
-            ? t("friends.on", { server: p.serverName })
-            : friend.lastSeenAt
-              ? t("friends.lastSeen", { ago: ago(t, friend.lastSeenAt) })
-              : t("friends.offline")}
-          {p?.riders != null && p.riders > 0 && <span className="text-faint"> · {p.riders}</span>}
-        </div>
-      </div>
+          className="relative grid size-8 shrink-0 place-items-center rounded-full bg-foreground/10 text-[13px] font-bold uppercase"
+          aria-hidden
+        >
+          {friend.riderName.slice(0, 1)}
+          <span
+            className={cn(
+              "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card",
+              p ? "bg-success" : "bg-foreground/30",
+            )}
+          />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold" title={friend.riderName}>
+            {friend.riderName}
+          </span>
+          <span className="block truncate text-[11.5px] text-muted-foreground" title={p?.serverName}>
+            <FriendStatus friend={friend} />
+          </span>
+        </span>
+      </button>
       {p &&
         (server ? (
           <Button size="sm" disabled={busy} onClick={() => onJoin(server)}>

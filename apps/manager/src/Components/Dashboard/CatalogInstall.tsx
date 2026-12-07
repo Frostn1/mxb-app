@@ -7,7 +7,7 @@ import {
   pickCatalogFile,
   type CatalogMod,
 } from "@frost/shared/api/catalog";
-import { isBlockedDownload, quickDestination } from "@frost/shared/api/mods";
+import { installTarget, isBlockedDownload, quickDestination } from "@frost/shared/api/mods";
 import { useConfig } from "@frost/shared/Context/Config";
 import { formatBytes } from "@frost/shared/lib/mods";
 import {
@@ -94,8 +94,7 @@ export function CatalogInstall({ link, onClose }: { link: { id: string } | null;
         return {
           slug,
           title: mod.title,
-          subpath: modType.installSubpath,
-          destFolder: dest.destFolder,
+          ...installTarget(modType, dest.destFolder),
           categoryId,
           url: download.url,
           host: download.host,

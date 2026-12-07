@@ -31,12 +31,14 @@ const labels: Record<Permission, BaseTKey> = {
   "servers.read": "ext.perm.servers",
   "friends.presence": "ext.perm.friends",
   "game.state": "ext.perm.game",
+  "game.read": "ext.perm.gameRead",
   "presets.read": "ext.perm.presets",
   "coach.read": "ext.perm.coach",
   "studio.launch": "ext.perm.studio",
   network: "ext.perm.network",
   openExternal: "ext.perm.openExternal",
   "mcp.tools": "ext.perm.mcp",
+  "display.write": "ext.perm.display",
 };
 
 /** Gives extension authors a preview-first publishing flow in the Build tab. */

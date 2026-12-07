@@ -29,6 +29,34 @@ pub const REVEAL_AFTER: Duration = Duration::from_secs(5);
 /// How long the shown check is left up for the user to complete.
 pub const ASSIST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// How often a check held back for a running game looks again.
+const GAME_POLL: Duration = Duration::from_secs(2);
+
+/// Wait while the game runs. `Ok(true)` means the check cleared meanwhile and nothing needs
+/// showing; `Ok(false)` means the game is gone and the check can be put in front of the user.
+async fn wait_out_game<F, Fut>(
+    game_running: impl Fn() -> bool,
+    done: &mut F,
+    poll: Duration,
+) -> anyhow::Result<bool>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = anyhow::Result<bool>>,
+{
+    let mut waited = false;
+    while game_running() {
+        if !waited {
+            log::info!("a site check wants the user, holding it until the game closes");
+            waited = true;
+        }
+        if done().await? {
+            return Ok(true);
+        }
+        tokio::time::sleep(poll).await;
+    }
+    Ok(false)
+}
+
 /// The size of the shown window: enough for the Turnstile widget and Cloudflare's text.
 pub const ASSIST_SIZE: (f64, f64) = (520.0, 640.0);
 
@@ -257,6 +285,12 @@ impl Site {
         let _guard = self.state.asking.lock().await;
         self.check_asking()?;
         if done().await? {
+            return Ok(());
+        }
+        // Showing and focusing a window takes the display from a fullscreen game: the screen
+        // goes black and the rider lands on the desktop mid-race. Most checks come from work
+        // nobody clicked for (a thumbnail, a page fetched ahead), so they wait for the game.
+        if wait_out_game(crate::gameproc::is_game_running, &mut done, GAME_POLL).await? {
             return Ok(());
         }
 
@@ -537,6 +571,22 @@ mod tests {
         stopped: |reason| anyhow::anyhow!("stopped: {reason:?}"),
         state: &TEST_STATE,
     };
+
+    /// "Makes my screen flash black": a check that wanted the user was shown and focused over
+    /// a fullscreen game. It has to hold until the game is gone, and not at all if it clears.
+    #[tokio::test]
+    async fn a_check_waits_for_the_game_to_close() {
+        use std::sync::atomic::AtomicUsize;
+        let polls = AtomicUsize::new(0);
+        let running = || polls.fetch_add(1, Ordering::SeqCst) < 3;
+        let mut never = || async { Ok(false) };
+        let show = wait_out_game(running, &mut never, Duration::ZERO).await.unwrap();
+        assert!(!show);
+        assert_eq!(polls.load(Ordering::SeqCst), 4, "returned while the game was still up");
+
+        let mut cleared = || async { Ok(true) };
+        assert!(wait_out_game(|| true, &mut cleared, Duration::ZERO).await.unwrap());
+    }
 
     /// The bug the mods window shipped with: the probe answered on Cloudflare's interstitial,
     /// because Tauri injects its IPC there too. Every question below has to be asked, or the

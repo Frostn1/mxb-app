@@ -18,6 +18,7 @@ import {
 } from "@frost/shared/extensions/data";
 import type { GameId } from "@frost/shared/types";
 import { friendsList } from "../api/friends";
+import { gameLive } from "../api/gamesdk";
 
 /**
  * What MXB App hands its extensions. Each source reads through the same API the app's own
@@ -55,6 +56,7 @@ export function useExtensionData(game: GameId): void {
           return state.friends.map((f) => toExtFriend(f));
         },
         gameState: async () => ({ game, running: await isGameRunning() }),
+        gameLive,
         coach: () => extCoachSessions(),
         studio: (screen) => launchStudio(screen),
         presets: async () => (await presetsList()).map((p) => ({ name: String(p.name).slice(0, 80) })),

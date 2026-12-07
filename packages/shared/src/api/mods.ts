@@ -12,6 +12,7 @@ import type {
   GraphicsPresetStatus,
   HiresConverted,
   TrainersRepaired,
+  TrainerRepairStatus,
   BikeModels,
   BikeSounds,
   DropCommitItem,
@@ -262,6 +263,44 @@ export function installsOutsideMods(modType: ModType): boolean {
  *  Library tab of its own, and "installed" is looked up across [`AUTO_SCAN_SUBPATHS`]. */
 export function routesByContent(modType: ModType): boolean {
   return modType.installSubpath === AUTO_SUBPATH;
+}
+
+/** The choices an auto-routed type's "Install to" offers: sort by content (the default), or
+ *  straight into one of the folders it sorts into. */
+export const AUTO_ROUTES = [AUTO_SUBPATH, ...AUTO_SCAN_SUBPATHS];
+
+/** The label key for an [`AUTO_ROUTES`] choice. */
+export function autoRouteLabel(route: string): BaseTKey {
+  if (route === "mods/bikes") return "modType.bikes";
+  if (route === "mods/rider") return "modType.rider";
+  return "modType.autoDest";
+}
+
+/**
+ * What an install is actually sent to the installer as: the subpath and the folder under it.
+ *
+ * A type with a folder of its own installs there, into the picked folder. An auto-routed one
+ * (Bikelife) installs by the route picked or remembered for it, read by [`AUTO_ROUTES`]: sorted
+ * by content, or the root of bikes/rider. Anything else remembered for it (an empty folder
+ * from an older build, a track folder) means "sorted by content" — never another type's root.
+ */
+export function installTarget(
+  modType: ModType,
+  picked: string,
+): { subpath: string; destFolder: string } {
+  if (!routesByContent(modType)) return { subpath: modType.installSubpath, destFolder: picked };
+  const subpath = AUTO_ROUTES.includes(picked) ? picked : AUTO_SUBPATH;
+  return { subpath, destFolder: "" };
+}
+
+/** Bike makes and model words a listing title names a bike by. */
+const BIKE_TITLE =
+  /\b(ktm|husqvarna|husky|gas ?gas|honda|yamaha|kawasaki|suzuki|beta|sherco|tm racing|fantic|triumph|stark|sx-?f|exc-?f?|yz-?f?|crf|kx-?f?|rm-?z|fc|tc|mc-?f?|smr?|supermoto|motard)\b/i;
+
+/** Does a listing's title name a bike? How a Bikelife post (liveries, builds and streetwear
+ *  under one category) is told apart from its streetwear for the dialog's subtitle. */
+export function titleNamesBike(title: string | undefined | null): boolean {
+  return !!title && BIKE_TITLE.test(title);
 }
 
 /** The folders a type's installed mods are found in. */
@@ -761,18 +800,29 @@ export const LIVERY_CATEGORY_ID = 37;
 
 export const SOUND_CATEGORY_ID = 46;
 
+// The post's own categories decide, not only the Browse tab it was opened from: a livery
+// opened from Home, search or Bikes > All has no livery tab id, and without it no bike was
+// guessed and the paint landed loose in `mods/bikes`, where the game never lists it.
 export function isLiveryContext(
   modType: ModType,
   categoryId: number | null | undefined,
+  categories: string[] = [],
 ): boolean {
-  return modType.id === "bikes" && categoryId === LIVERY_CATEGORY_ID;
+  return (
+    modType.id === "bikes" &&
+    (categoryId === LIVERY_CATEGORY_ID || categories.some((c) => /liveries/i.test(c)))
+  );
 }
 
 export function isSoundContext(
   modType: ModType,
   categoryId: number | null | undefined,
+  categories: string[] = [],
 ): boolean {
-  return modType.id === "bikes" && categoryId === SOUND_CATEGORY_ID;
+  return (
+    modType.id === "bikes" &&
+    (categoryId === SOUND_CATEGORY_ID || categories.some((c) => c.trim().toLowerCase() === "sounds"))
+  );
 }
 
 export interface RiderTargets {
@@ -1357,10 +1407,6 @@ export function textureBytes(token: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("texture_bytes", { token });
 }
 
-export function unpackPkz(path: string, outDir: string): Promise<string[]> {
-  return invoke<string[]>("unpack_pkz", { path, outDir });
-}
-
 /**
  * A bike's geometry, its paints, and the wheels it wears.
  *
@@ -1613,6 +1659,16 @@ export function crashDumpsWaiting(): Promise<number> {
  *  sent them or dismissed: asking twice about the same crash is nagging. */
 export function crashDumpsOffered(): Promise<void> {
   return invoke<void>("crash_dumps_offered");
+}
+
+/** Small pending crash reports which have not left the PC. */
+export function pendingCrashReports(): Promise<number> {
+  return invoke<number>("pending_crash_reports");
+}
+
+/** Send pending crash reports once because the player explicitly asked. */
+export function sendCrashReportsNow(): Promise<number> {
+  return invoke<number>("send_crash_reports_now");
 }
 
 /** Subscribe to log-share pack/upload phase updates. Same payload as the file share's,
@@ -2557,6 +2613,8 @@ export function resolveInitialFolder(
   rider: { target: RiderTarget | null; derived: boolean } | null = null,
 ): string {
   const remembered = localStorage.getItem(destStorageKey(game, modType)) ?? "";
+  // An auto-routed type remembers a route, not a folder: anything else is "by content".
+  if (routesByContent(modType)) return installTarget(modType, remembered).subpath;
   const rememberedIsPaints = /\/paints$/i.test(remembered);
   // An empty remembered value can't be told apart from never having chosen — both read as
   // `""`. For tracks that's the root, the one destination worth talking someone out of, so
@@ -2652,8 +2710,7 @@ export async function resolveQuickInstall(
     params: {
       slug,
       title: detail.title,
-      subpath: modType.installSubpath,
-      destFolder,
+      ...installTarget(modType, destFolder),
       url: file.url,
       host: file.host,
     },
@@ -2692,18 +2749,19 @@ export async function quickDestination(
   if (modType.id === "bikes") {
     bikeTargets = await scanBikeTargets().catch(() => []);
   }
-  const livery = isLiveryContext(modType, categoryId);
+  const livery = isLiveryContext(modType, categoryId, categories);
+  const sound = isSoundContext(modType, categoryId, categories);
   const { options, guess, derived } = buildDestinations(
     modType,
     title,
     installed,
     livery,
-    false,
+    sound,
     categories,
     bikeTargets,
   );
   return {
-    destFolder: resolveInitialFolder(game, modType, options, guess, livery, false, {
+    destFolder: resolveInitialFolder(game, modType, options, guess, livery, sound, {
       target: null,
       derived,
     }),
@@ -2877,6 +2935,22 @@ export function frostmodAttachment(): Promise<Attachment> {
 /** Start MX Bikes. Resolves to `already_running` when the game is already up. */
 export function launchGame(): Promise<LaunchOutcome> {
   return invoke<LaunchOutcome>("launch_game");
+}
+
+/** A launch that closed within 30 s, and the mods enabled since the last one that didn't. */
+export interface LaunchDied {
+  livedSecs: number;
+  code: number;
+  mods: { rel: string; name: string }[];
+}
+
+export function onLaunchDied(cb: (payload: LaunchDied) => void): Promise<UnlistenFn> {
+  return listen<LaunchDied>("launch-died", (event) => cb(event.payload));
+}
+
+/** Set those mods aside (as Manage does) and start MX Bikes again. */
+export function startWithout(rels: string[]): Promise<LaunchOutcome> {
+  return invoke<LaunchOutcome>("start_without", { rels });
 }
 
 /** Why the last launch handed to Steam never started the game (taken once), or null. */
@@ -3350,9 +3424,9 @@ export function setReshadeEnabled(enabled: boolean): Promise<ReshadeHealth> {
 /** Subscribe to trainer repairs.
  *
  *  The game writes a trainer file with uninitialised memory after the bike name, then crashes
- *  reading it back at track load — the most common MX Bikes crash there is. The app clears
- *  that slack when the game is closed, sends the original to the recycle bin, and says so
- *  here. Fires only when something was actually repaired. */
+ *  reading it back at track load - the most common MX Bikes crash there is. After the player
+ *  presses Repair, the app clears that slack, sends the original to the recycle bin, and says
+ *  so here. Fires only when something was actually repaired. */
 export function onTrainersRepaired(
   cb: (info: TrainersRepaired) => void,
 ): Promise<UnlistenFn> {
@@ -3370,8 +3444,27 @@ export function setBetaUpdates(enabled: boolean): Promise<void> {
 }
 
 /** Install updates without asking: at launch, or once the app sits unused. */
-export function setAutoUpdates(enabled: boolean): Promise<void> {
-  return invoke<void>("set_auto_updates", { enabled });
+export function setAutoInstallUpdates(enabled: boolean): Promise<void> {
+  return invoke<void>("set_auto_install_updates", { enabled });
+}
+
+export function trainerRepairStatus(): Promise<TrainerRepairStatus> {
+  return invoke<TrainerRepairStatus>("trainer_repair_status");
+}
+
+export function trainerRepairNow(): Promise<TrainerRepairStatus> {
+  return invoke<TrainerRepairStatus>("trainer_repair_now");
+}
+
+export function onTrainerRepairNeeded(
+  cb: (status: TrainerRepairStatus) => void,
+): Promise<UnlistenFn> {
+  return listen<TrainerRepairStatus>("trainer-repair-needed", (e) => cb(e.payload));
+}
+
+/** Allow automatic crash-report and loaded-module diagnostics uploads. */
+export function setSendDiagnostics(enabled: boolean): Promise<void> {
+  return invoke<void>("set_send_diagnostics", { enabled });
 }
 
 export const MODS_WATCH_SLUG = "__mods_watch__";

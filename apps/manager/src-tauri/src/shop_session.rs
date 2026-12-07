@@ -48,11 +48,11 @@ impl ShopSession {
     }
 }
 
-/// The cookies are still written to disk, and still only as the record that a sign-in happened:
-/// the WebView persists its own across restarts, so this file is what lets the app know at
-/// startup — without building a window — which half of the Shop tab to show. A file that has
-/// outlived the browser's cookies surfaces as the "session expired" the purchases fetch already
-/// reports.
+/// The cookies are still stored (in the credential store, see [`cookie_session`]), and still only
+/// as the record that a sign-in happened: the WebView persists its own across restarts, so this
+/// is what lets the app know at startup — without building a window — which half of the Shop
+/// tab to show. A record that has outlived the browser's cookies surfaces as the "session
+/// expired" the purchases fetch already reports.
 pub fn set_session(app: &AppHandle, cookies: Cookies) -> anyhow::Result<()> {
     cookie_session::write(app, &SITE, &cookies)?;
     app.state::<ShopSession>().set(true);

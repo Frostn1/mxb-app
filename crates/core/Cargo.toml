@@ -1,5 +1,5 @@
 [package]
-name = "mxb-core"
+name = "mxb-app-core"
 version = "0.15.1"
 description = "Shared core: the game's file formats and the model pipeline both apps read."
 authors = ["Frost"]
@@ -11,10 +11,15 @@ edition = "2021"
 # script can only see its own tree.
 links = "mxbcore"
 
+[lib]
+name = "mxb_core"
+
 [build-dependencies]
 
 [dependencies]
 mxb-content = { path = "../content" }
+mxb-public-core = { path = "../mxb-core", package = "mxb-core" }
+mxb-public-plugins = { path = "../mxb-plugins", package = "mxb-plugins" }
 anyhow = "1"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
@@ -73,6 +78,10 @@ base64 = "0.22"
 obfstr = "0.4"
 futures-util = { version = "0.3", features = ["io"] }
 log = "0.4"
+# The Game SDK's local endpoint (gamesdk/hub.rs): a WebSocket stream on 127.0.0.1, and query
+# strings. The same versions the manager already links.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+percent-encoding = "2"
 dirs-next = "2.0.0"
 chacha20poly1305 = "0.10"
 getrandom = "0.2"

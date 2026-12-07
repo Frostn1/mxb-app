@@ -56,7 +56,7 @@ pub const TRUSTED_PUBLISHERS: &[(&str, &str)] = &[(
 /// (`.dlo`): a package with anything else in it is refused before a byte is written.
 pub const ALLOWED_EXTENSIONS: &[&str] = &[
     "json", "html", "htm", "js", "mjs", "css", "png", "jpg", "jpeg", "webp", "gif", "svg",
-    "woff", "woff2", "ttf", "otf", "txt", "md",
+    "woff", "woff2", "ttf", "otf", "txt", "md", "mp4", "webm",
 ];
 
 /// Every permission a manifest may ask for. Mirrored by `extensions/permissions.ts`, which
@@ -67,12 +67,14 @@ pub const PERMISSIONS: &[&str] = &[
     "servers.read",
     "friends.presence",
     "game.state",
+    "game.read",
     "presets.read",
     "coach.read",
     "studio.launch",
     "network",
     "openExternal",
     "mcp.tools",
+    "display.write",
 ];
 
 pub const MAX_PACKAGE_BYTES: u64 = 25 * 1024 * 1024;
@@ -371,12 +373,20 @@ pub fn validate_manifest(m: &Manifest, files: &BTreeMap<String, Vec<u8>>) -> Res
     }
     let mut seen = BTreeSet::new();
     for p in &m.permissions {
+        if p == "game.actions" {
+            bail!("game.actions is not available: the SDK is read-only");
+        }
         if !PERMISSIONS.contains(&p.as_str()) {
             bail!("unknown permission '{p}'");
         }
         if !seen.insert(p) {
             bail!("permission '{p}' is listed twice");
         }
+    }
+    if m.permissions.iter().any(|p| p == "friends.presence")
+        && m.permissions.iter().any(|p| p == "network")
+    {
+        bail!("friends.presence cannot be combined with network: it would let other players' presence leave this PC");
     }
     if !m.network.is_empty() && !m.permissions.iter().any(|p| p == "network") {
         bail!("'network' lists hosts but the 'network' permission is not requested");
@@ -647,6 +657,27 @@ pub fn write_package(dir: &Path, pkg: &Package) -> Result<PathBuf> {
     }
     std::fs::rename(&tmp, &root)?;
     Ok(root)
+}
+
+/// Whether an enabled extension holds `display.write` (draws on parts in the game), from the
+/// extensions' `state.json`. Read once at startup, before WebView2 exists: such an extension
+/// runs in a background frame that has to keep drawing while the app is behind the game.
+pub fn wants_displays(state_json: &[u8]) -> bool {
+    serde_json::from_slice::<ExtState>(state_json)
+        .map(|st| {
+            st.extensions
+                .values()
+                .any(|e| e.enabled && e.granted.iter().any(|p| p == "display.write"))
+        })
+        .unwrap_or(false)
+}
+
+/// [`wants_displays`] for this user's installed extensions (the folder [`extensions_dir`] uses).
+pub fn wants_displays_at_startup() -> bool {
+    dirs_next::data_local_dir()
+        .map(|d| d.join(crate::config::DATA_ID).join("extensions").join("state.json"))
+        .and_then(|p| std::fs::read(p).ok())
+        .is_some_and(|b| wants_displays(&b))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1078,9 +1109,17 @@ pub fn ext_read_asset(app: tauri::AppHandle, id: String, path: String) -> Result
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
         "otf" => "font/otf",
+        // A display's video (`mxb.display`): played muted in the extension's own frame.
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
         _ => return Err("that file type can't be read as an asset".into()),
     };
-    let bytes = read_inside(&app, &id, &path, &["png", "jpg", "jpeg", "webp", "gif", "svg", "woff", "woff2", "ttf", "otf"])?;
+    let bytes = read_inside(
+        &app,
+        &id,
+        &path,
+        &["png", "jpg", "jpeg", "webp", "gif", "svg", "woff", "woff2", "ttf", "otf", "mp4", "webm"],
+    )?;
     Ok(Asset { mime, base64: B64.encode(bytes) })
 }
 
@@ -1555,6 +1594,21 @@ pub fn ext_coach_sessions(app: tauri::AppHandle) -> Vec<CoachSession> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Background frames are kept at full speed only for an enabled extension that may draw
+    /// on parts in the game; a disabled one, or one without the permission, changes nothing.
+    #[test]
+    fn displays_are_wanted_only_for_an_enabled_display_extension() {
+        let state = |enabled: bool, granted: &str| {
+            format!(
+                r#"{{"developerMode":false,"extensions":{{"a.b":{{"version":"1.0.0","enabled":{enabled},"trust":"unsigned","granted":[{granted}],"installedAt":0,"source":"folder"}}}}}}"#
+            )
+        };
+        assert!(wants_displays(state(true, r#""game.read","display.write""#).as_bytes()));
+        assert!(!wants_displays(state(false, r#""display.write""#).as_bytes()));
+        assert!(!wants_displays(state(true, r#""game.read""#).as_bytes()));
+        assert!(!wants_displays(b"not json"));
+    }
     use ed25519_dalek::{Signer, SigningKey};
 
     fn manifest(id: &str, extra: Value) -> Vec<u8> {
@@ -1728,6 +1782,23 @@ mod tests {
         assert!(!valid_origin("https://example.com/path"));
         assert!(!valid_origin("https://user@example.com"));
         assert!(!valid_origin("https://localhost"));
+    }
+
+    #[test]
+    fn game_actions_are_refused_as_read_only() {
+        let f = files("someone.x", serde_json::json!({ "permissions": ["game.actions"] }));
+        let err = open_package(f, "1.0.0").unwrap_err().to_string();
+        assert_eq!(err, "game.actions is not available: the SDK is read-only");
+    }
+
+    #[test]
+    fn presence_cannot_be_combined_with_network() {
+        let f = files(
+            "someone.x",
+            serde_json::json!({ "permissions": ["friends.presence", "network"] }),
+        );
+        let err = open_package(f, "1.0.0").unwrap_err().to_string();
+        assert_eq!(err, "friends.presence cannot be combined with network: it would let other players' presence leave this PC");
     }
 
     #[test]

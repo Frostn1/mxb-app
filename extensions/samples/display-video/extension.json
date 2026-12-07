@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-video",
+  "name": "Display: Video Player",
+  "version": "1.2.1",
+  "author": "Frost",
+  "description": "Plays videos, looped and muted, on frost_custom5 parts (the tablet) of your bike or gear model in the game. ] and [ step through the clips and the other screens on the tablet. Swap the clips for your own.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-video",
+  "permissions": ["display.write"],
+  "categories": ["game"],
+  "tags": ["display", "video"],
+  "contributes": { "main": "main.html" }
+}

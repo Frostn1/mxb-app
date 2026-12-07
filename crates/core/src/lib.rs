@@ -35,6 +35,7 @@ pub mod device;
 pub mod cfg;
 pub mod edf;
 pub mod frostmodcmd;
+pub mod gamesdk;
 pub mod gate;
 pub mod geomfallback;
 pub mod gfxedit;
@@ -68,6 +69,11 @@ pub mod tracksource;
 pub mod trackstock;
 pub mod trackview;
 pub mod viewer;
+
+/// The public, headless MX Bikes API used by applications outside this internal crate.
+pub use mxb_public_core as public;
+/// Public MX Bikes game-plugin manifest and filesystem operations.
+pub use mxb_public_plugins as game_plugins;
 
 /// The optional local-only module. Absent from the public tree; `build.rs` sets `cfg(sidecar)`
 /// when the file is there and publishes that decision to dependent crates.

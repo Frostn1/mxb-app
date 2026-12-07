@@ -3899,7 +3899,7 @@ dependencies = [
 
 [[package]]
 name = "mxb-app"
-version = "0.20.10"
+version = "0.20.36"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -3915,12 +3915,13 @@ dependencies = [
  "html-escape",
  "http",
  "image",
+ "keyring",
  "libloading 0.8.9",
  "log",
  "md-5",
  "mega 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "memory-stats",
- "mxb-core",
+ "mxb-app-core",
  "notify",
  "notify-debouncer-mini",
  "obfstr",
@@ -3957,66 +3958,13 @@ dependencies = [
  "unrar",
  "uuid",
  "walkdir",
+ "webview2-com",
+ "windows 0.61.3",
  "zip 9.7.2",
 ]
 
 [[package]]
-name = "mxb-cinema"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "flate2",
- "log",
- "mxb-core",
- "rayon",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-process",
- "tauri-plugin-shell",
- "tauri-plugin-single-instance",
-]
-
-[[package]]
-name = "mxb-coach"
-version = "0.1.27"
-dependencies = [
- "anyhow",
- "dirs-next",
- "log",
- "mxb-core",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-log",
- "tauri-plugin-process",
- "tauri-plugin-shell",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "zip 9.7.2",
-]
-
-[[package]]
-name = "mxb-content"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tempfile",
- "zip 9.7.2",
-]
-
-[[package]]
-name = "mxb-core"
+name = "mxb-app-core"
 version = "0.15.1"
 dependencies = [
  "anyhow",
@@ -4033,9 +3981,12 @@ dependencies = [
  "md-5",
  "meshopt",
  "mxb-content",
+ "mxb-core",
+ "mxb-plugins",
  "notify",
  "notify-debouncer-mini",
  "obfstr",
+ "percent-encoding",
  "rayon",
  "reqwest 0.12.28",
  "semver",
@@ -4047,6 +3998,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-updater",
  "tokio",
+ "tungstenite",
  "uuid",
  "walkdir",
  "windows-registry 0.6.1",
@@ -4054,26 +4006,91 @@ dependencies = [
 ]
 
 [[package]]
-name = "mxb-servers"
+name = "mxb-content"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "getrandom 0.3.4",
- "keyring",
+ "anyhow",
+ "tempfile",
+ "zip 9.7.2",
+]
+
+[[package]]
+name = "mxb-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs-next",
  "log",
  "mxb-content",
- "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "trash",
+ "walkdir",
+ "zip 9.7.2",
+]
+
+[[package]]
+name = "mxb-extensions"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "similar",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-single-instance",
- "toml_edit 0.22.27",
+ "walkdir",
+ "zip 9.7.2",
+]
+
+[[package]]
+name = "mxb-game"
+version = "1.2.0"
+dependencies = [
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tungstenite",
+ "url",
+]
+
+[[package]]
+name = "mxb-mcp"
+version = "0.1.0"
+dependencies = [
+ "reqwest 0.12.28",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mxb-plugins"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mxb-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mxb-sdk"
+version = "0.1.0"
+dependencies = [
+ "mxb-core",
+ "mxb-extensions",
+ "mxb-game",
+ "mxb-mcp",
+ "mxb-plugins",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -6512,12 +6529,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
-name = "similar"
-version = "2.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
-
-[[package]]
 name = "siphasher"
 version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7694,18 +7705,6 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.22.27"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
-dependencies = [
- "indexmap 2.14.0",
- "toml_datetime 0.6.11",
- "toml_write",
- "winnow 0.7.15",
-]
-
-[[package]]
-name = "toml_edit"
 version = "0.25.13+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6975367e4d2ef766d86af01ffad14b622fecc8d4357a998fbc4deb6e9bacaf9b"
@@ -7724,12 +7723,6 @@ checksum = "a2abe9b86193656635d2411dc43050282ca48aa31c2451210f4202550afb7526"
 dependencies = [
  "winnow 1.0.4",
 ]
-
-[[package]]
-name = "toml_write"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "toml_writer"
@@ -9085,9 +9078,6 @@ name = "winnow"
 version = "0.7.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
-dependencies = [
- "memchr",
-]
 
 [[package]]
 name = "winnow"

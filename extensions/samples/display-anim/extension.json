@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-anim",
+  "name": "Display: Race Graphics",
+  "version": "1.1.2",
+  "author": "Frost",
+  "description": "Animated graphics on a landscape screen of your bike model in the game: your number on a plate that leans with the bike, your name, lap and speed, a pattern that runs with your speed, and a burst when you finish a lap, set a best, take the holeshot or go P1. Draws on frost_custom5 parts.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-anim",
+  "permissions": ["game.read", "display.write"],
+  "categories": ["game"],
+  "tags": ["display", "animation", "number plate", "live"],
+  "contributes": { "main": "main.html" }
+}

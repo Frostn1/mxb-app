@@ -120,10 +120,16 @@ fn release_tag() {
 }
 
 /// Bake in the digest and release tag of the `mxbsecure.dll` this build downloads instead of
-/// shipping (see `secure_launch::ensure_module`). Set by the release workflow's Windows leg
-/// from the signed file; absent everywhere else, which leaves the app on a local or bundled copy.
+/// shipping (see `secure_launch::ensure_module`), set by the release workflow's Windows leg from
+/// the signed file; and on the Linux and macOS legs the digests of the DLL and injector they
+/// bundle. Absent in local builds, which stage whatever copy they have.
 fn secure_module() {
-    for key in ["MXB_SECURE_DLL_SHA256", "MXB_SECURE_DLL_TAG"] {
+    for key in [
+        "MXB_SECURE_DLL_SHA256",
+        "MXB_SECURE_DLL_TAG",
+        "MXB_SECURE_BUNDLED_DLL_SHA256",
+        "MXB_SECURE_INJECTOR_SHA256",
+    ] {
         println!("cargo::rerun-if-env-changed={key}");
         if let Some(v) = std::env::var(key).ok().filter(|v| !v.trim().is_empty()) {
             println!("cargo::rustc-env={key}={}", v.trim());

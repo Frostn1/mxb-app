@@ -502,13 +502,21 @@ export function ViewerDialog({
           )}
           {bikeFailed && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
-              <span className="text-sm font-medium text-foreground">
-                Can&apos;t load bike model
-              </span>
-              <span className="max-w-md px-6 text-xs text-muted-foreground">
-                {modelErr ??
-                  "This bike's 3D model isn't in a format the viewer supports yet."}
-              </span>
+              {/* The backend's own wording (`pkz::LOCKED_TO_ANOTHER_PLAYER`): the bike is sealed to
+                  someone else's GUID, which is an answer, not a failure to explain. */}
+              {modelErr?.includes("locked to another player") ? (
+                <span className="text-sm font-medium text-foreground">Locked to another player</span>
+              ) : (
+                <>
+                  <span className="text-sm font-medium text-foreground">
+                    Can&apos;t load bike model
+                  </span>
+                  <span className="max-w-md px-6 text-xs text-muted-foreground">
+                    {modelErr ??
+                      "This bike's 3D model isn't in a format the viewer supports yet."}
+                  </span>
+                </>
+              )}
             </div>
           )}
           {loading && (

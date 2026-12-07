@@ -1,0 +1,22 @@
+[package]
+name = "mxb-plugins"
+version = "0.1.0"
+description = "Manifest specification and safe filesystem reader for MX Bikes game plugins."
+edition = "2021"
+authors = ["Sean Dahan (Frostn1)"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Frostn1/mxb-sdk"
+homepage = "https://github.com/Frostn1/mxb-sdk"
+documentation = "https://docs.rs/mxb-plugins"
+keywords = ["mx-bikes", "plugins", "modding", "gamedev"]
+categories = ["game-development", "filesystem"]
+publish = false
+
+[dependencies]
+anyhow = "1"
+log = "0.4"
+mxb-core = { path = "../mxb-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+

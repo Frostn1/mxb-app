@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDownloadSize } from "../../lib/useDownloadSize";
 import {
   AlertTriangle,
@@ -25,6 +25,10 @@ import {
   routesByContent,
   isBlockedDownload,
   isServerOnly,
+  AUTO_ROUTES,
+  autoRouteLabel,
+  installTarget,
+  titleNamesBike,
   pickDownloadForBike,
   playableMirrors,
   sortMirrors,
@@ -35,7 +39,12 @@ import {
 import type { DownloadOption, ModDetail as Detail } from "@frost/shared/types";
 
 export interface InstallChoice {
+  /** What the installer is sent: the type's own folder, or for an auto-routed type the route
+   *  picked in "Install to" (see `installTarget`). */
+  subpath: string;
   destFolder: string;
+  /** What was picked, to remember for next time: a folder, or an auto-routed type's route. */
+  picked: string;
   /** Absent when there was nothing to choose between — a shop purchase has one file. */
   mirror?: DownloadOption;
 }
@@ -59,6 +68,8 @@ interface InstallDialogProps {
   /** Bike **sound** mod: downloads are per-bike (not mirrors), so the picked
    * bike drives which link we grab. */
   sound?: boolean;
+  /** Compact, non-blocking prerequisite warning supplied by the catalog detail page. */
+  requiredModels?: ReactNode;
   onConfirm: (choice: InstallChoice) => void;
 }
 
@@ -92,14 +103,17 @@ export default function InstallDialog({
   folderCounts,
   initialFolder,
   sound = false,
+  requiredModels,
   onConfirm,
 }: InstallDialogProps) {
   const t = useT();
   const mirrors = useMirrors(detail);
   const outsideMods = installsOutsideMods(modType);
-  // Where it lands when there's no folder to choose: ReShade's one home, or a category that
-  // sorts each download by what it holds.
-  const fixedDest = outsideMods ? RESHADE_DEST : routesByContent(modType) ? t("modType.autoDest") : null;
+  // Where it lands when there's no folder to choose: ReShade's one home.
+  const fixedDest = outsideMods ? RESHADE_DEST : null;
+  // A category that sorts each download by what it holds (Bikelife) picks a route instead of
+  // a folder: by content, or straight into bikes or rider.
+  const auto = routesByContent(modType);
   const [folder, setFolder] = useState(initialFolder);
   const [folderOpen, setFolderOpen] = useState(false);
   const [folderSearch, setFolderSearch] = useState("");
@@ -155,11 +169,12 @@ export default function InstallDialog({
   }, [perBike, sound, bikeName, mirrors, variants]);
 
   const folderLabel = useMemo(() => {
+    if (auto) return t(autoRouteLabel(installTarget(modType, folder).subpath));
     if (creating && newFolder.trim()) return newFolder.trim();
     const opt = destOptions.find((o) => o.value === folder);
     if (opt) return labelOf(opt, t);
     return folder || t("library.rootFolder");
-  }, [creating, newFolder, destOptions, folder, t]);
+  }, [auto, modType, creating, newFolder, destOptions, folder, t]);
 
   // Probable destinations (ranked) resolved to options, best first.
   const suggestedOptions = useMemo(() => {
@@ -185,12 +200,15 @@ export default function InstallDialog({
   // Only the chosen file is asked about, and only while the dialog is open.
   const selectedSize = useDownloadSize(open ? selectedMirror : null);
   const thumb = image ?? detail?.images[0];
+  // Bikelife mixes bikes and streetwear under one category; a title naming a bike says which.
   const subtitleType =
-    modType.id === "bikes"
+    modType.id === "bikes" || (auto && titleNamesBike(title ?? detail?.title))
       ? t("category.bike")
       : modType.id === "rider"
         ? t("modType.rider")
-        : t("category.track");
+        : modType.id === "tracks"
+          ? t("category.track")
+          : t(modType.label);
 
   const commitNewFolder = () => {
     const v = newFolder.trim();
@@ -233,8 +251,8 @@ export default function InstallDialog({
   const confirm = () => {
     // Only a mod with mirrors has one to insist on; a purchase has a single file.
     if (detail && !selectedMirror) return;
-    const destFolder = creating && newFolder.trim() ? newFolder.trim() : folder;
-    onConfirm({ destFolder, mirror: selectedMirror });
+    const picked = creating && newFolder.trim() ? newFolder.trim() : folder;
+    onConfirm({ ...installTarget(modType, picked), picked, mirror: selectedMirror });
   };
 
   const serverBuilds = useMemo(() => mirrors.filter((m) => m.isServer), [mirrors]);
@@ -376,9 +394,8 @@ export default function InstallDialog({
             <span className="text-[11px] font-bold uppercase tracking-[1.2px] text-faint">
               {t("installDialog.installTo")}
             </span>
-            {/* A ReShade preset doesn't live in the mods tree and has exactly one home, and a
-                category that sorts by content (Bikelife) decides per item in the review
-                sheet, so neither offers a folder to change. */}
+            {/* A ReShade preset doesn't live in the mods tree and has exactly one home, so it
+                offers no folder to change. */}
             {fixedDest !== null ? (
               <div className="flex items-center gap-2.5 bg-background px-3 py-2.5">
                 <ChevronRight className="size-3.5 flex-none text-primary" />
@@ -393,7 +410,7 @@ export default function InstallDialog({
               >
                 <ChevronRight className="size-3.5 flex-none text-primary" />
                 <span className="flex-1 truncate text-left font-mono text-[12px] text-muted-foreground">
-                  {modType.installSubpath.replace(/\//g, "\\")}\
+                  {!auto && `${modType.installSubpath.replace(/\//g, "\\")}\\`}
                   <b className="text-foreground">{folderLabel}</b>
                 </span>
                 <span className="flex flex-none items-center gap-1 text-[11px] text-muted-foreground">
@@ -402,7 +419,32 @@ export default function InstallDialog({
               </button>
             )}
 
-            {folderOpen && fixedDest === null && (
+            {folderOpen && auto && (
+              <div className="flex flex-col overflow-hidden bg-popover p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
+                {AUTO_ROUTES.map((route) => {
+                  const on = installTarget(modType, folder).subpath === route;
+                  return (
+                    <button
+                      key={route}
+                      onClick={() => chooseFolder(route)}
+                      className={cn(
+                        "flex w-full cursor-default items-center justify-between gap-2 rounded-md px-3 py-2 text-[12.5px] transition-colors",
+                        on
+                          ? "bg-accent font-semibold text-accent-foreground"
+                          : "text-foreground/90 hover:bg-foreground/[0.06]",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate text-left">
+                        {t(autoRouteLabel(route))}
+                      </span>
+                      {on && <Check className="size-3.5 flex-none text-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {folderOpen && fixedDest === null && !auto && (
               <div className="flex flex-col overflow-hidden bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
                 {/* command-style search */}
                 <div className="flex items-center gap-2 border-b border-border px-3 py-2">
@@ -540,6 +582,15 @@ export default function InstallDialog({
           )}
         </div>
 
+        {requiredModels && (
+          <div className="border-t border-warning/20 bg-warning/[0.04] px-[18px] py-3">
+            <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[1.2px] text-warning">
+              <AlertTriangle className="size-3.5" /> {t("requiredModels.missingTitle")}
+            </div>
+            {requiredModels}
+          </div>
+        )}
+
         {/* footer */}
         <div className="flex flex-none gap-2.5 border-t border-white/[0.07] px-[18px] py-3.5">
           <Button
@@ -548,7 +599,11 @@ export default function InstallDialog({
             disabled={!!detail && !selectedMirror}
           >
             <span className="truncate">
-              {t("installDialog.installToFolder", { folder: folderLabel })}
+              {/* Sorted by content: the row above already says where, and is too long to
+                  repeat here without truncating. */}
+              {auto && installTarget(modType, folder).subpath === AUTO_ROUTES[0]
+                ? t("catalogInstall.install")
+                : t("installDialog.installToFolder", { folder: folderLabel })}
             </span>
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

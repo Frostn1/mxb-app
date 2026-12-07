@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-nav",
+  "name": "Display: Track Nav",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "A nav screen on your bike model in the game: a map of the track turning with you, your position and heading, and the next turn or jump with an arrow and the distance to it. Draws on frost_custom5 parts.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-nav",
+  "permissions": ["game.read", "display.write"],
+  "categories": ["game"],
+  "tags": ["display", "nav", "map", "telemetry", "live"],
+  "contributes": { "main": "main.html" }
+}

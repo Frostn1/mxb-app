@@ -2,15 +2,19 @@
 //!
 //! `shop_session` and `mxb_session` want the same mechanics and differ only in the domain,
 //! the file they persist to, and how patient a request may be: cookies minted by a real
-//! WebView, replayed by a reqwest client whose User-Agent matches that WebView, and kept on
-//! disk so a restart doesn't arrive at the bot filter cold.
+//! WebView, replayed by a reqwest client whose User-Agent matches that WebView, and kept
+//! across restarts so one doesn't arrive at the bot filter cold.
+//!
+//! Kept in the OS credential store (Windows Credential Manager, macOS Keychain), never in a
+//! file: these cookies are a signed-in store account. Older builds wrote them as plain JSON
+//! beside the app's data; the first read moves such a file in and deletes it.
 
 use reqwest::cookie::Jar;
 use reqwest::{Client, ClientBuilder, Url};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
 
 /// One of the sites we keep a jar for.
 ///
@@ -54,38 +58,108 @@ pub fn client_builder(site: &Site, jar: Arc<Jar>) -> ClientBuilder {
         .timeout(site.timeout)
 }
 
-fn path(app: &AppHandle, site: &Site) -> anyhow::Result<std::path::PathBuf> {
-    Ok(app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| anyhow::anyhow!("could not resolve app local data dir: {e}"))?
+/// The credential store's service name; the site's file name tells its entries apart. A dev
+/// profile (`MXB_DEV_PROFILE_ROOT`) gets its own, so a test run never signs the installed app
+/// out or into someone else's account.
+fn keyring_service() -> String {
+    match mxb_core::config::dev_profile_root() {
+        Some(root) => format!("{}.dev:{}", mxb_core::config::DATA_ID, root.display()),
+        None => mxb_core::config::DATA_ID.to_string(),
+    }
+}
+
+/// Windows refuses a credential over 2560 bytes, and a jar holding a Cloudflare clearance and
+/// a WordPress login can outgrow that, so a jar is kept as numbered entries of at most this.
+const CHUNK: usize = 2560;
+
+fn chunk(site: &Site, i: usize) -> anyhow::Result<keyring::Entry> {
+    Ok(keyring::Entry::new(&keyring_service(), &format!("{}#{i}", site.file))?)
+}
+
+/// Delete the entries from `from` on. A shorter jar written over a longer one leaves the old
+/// tail behind otherwise, and the read would glue it back on.
+fn erase_from(site: &Site, from: usize) -> anyhow::Result<()> {
+    for i in from.. {
+        match chunk(site, i)?.delete_credential() {
+            Ok(()) => {}
+            Err(keyring::Error::NoEntry) => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn store(site: &Site, cookies: &Cookies) -> anyhow::Result<()> {
+    let blob = serde_json::to_vec(&Stored {
+        cookies: cookies.clone(),
+    })?;
+    let chunks: Vec<&[u8]> = blob.chunks(CHUNK).collect();
+    for (i, part) in chunks.iter().enumerate() {
+        chunk(site, i)?.set_secret(part)?;
+    }
+    erase_from(site, chunks.len())
+}
+
+fn load(site: &Site) -> Option<Cookies> {
+    let mut blob = Vec::new();
+    for i in 0.. {
+        match chunk(site, i).ok()?.get_secret() {
+            Ok(part) => blob.extend(part),
+            Err(keyring::Error::NoEntry) => break,
+            Err(_) => return None,
+        }
+    }
+    let stored: Stored = serde_json::from_slice(&blob).ok()?;
+    (!stored.cookies.is_empty()).then_some(stored.cookies)
+}
+
+/// Move an older build's plain-text jar into the credential store, then delete the file.
+/// The file goes even when it can't be read or moved: it must not outlive this run.
+fn migrate(legacy: &std::path::Path, site: &Site) {
+    let Ok(text) = std::fs::read_to_string(legacy) else {
+        return;
+    };
+    let moved = match serde_json::from_str::<Stored>(&text) {
+        Ok(stored) if !stored.cookies.is_empty() && load(site).is_none() => store(site, &stored.cookies),
+        _ => Ok(()),
+    };
+    if let Err(e) = moved {
+        log::warn!("could not move {} into the credential store: {e:#}", site.file);
+    }
+    if let Err(e) = std::fs::remove_file(legacy) {
+        log::warn!("could not delete the old {}: {e}", site.file);
+    }
+}
+
+/// The same folder as `app_local_data_dir` in a release build; a dev profile gets its own, so a
+/// dev run never moves (and deletes) the installed app's sign-ins.
+fn legacy_path(app: &AppHandle, site: &Site) -> anyhow::Result<std::path::PathBuf> {
+    Ok(mxb_core::config::data_dir(app)
+        .ok_or_else(|| anyhow::anyhow!("could not resolve the app data dir"))?
         .join(site.file))
 }
 
 pub fn write(app: &AppHandle, site: &Site, cookies: &Cookies) -> anyhow::Result<()> {
-    let path = path(app, site)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    if let Ok(legacy) = legacy_path(app, site) {
+        let _ = std::fs::remove_file(legacy);
     }
-    std::fs::write(
-        &path,
-        serde_json::to_string_pretty(&Stored {
-            cookies: cookies.clone(),
-        })?,
-    )?;
-    Ok(())
+    store(site, cookies)
 }
 
-/// `None` when there is nothing usable on disk — missing, unreadable, or empty.
+/// `None` when nothing usable is stored — missing, unreadable, or empty.
 pub fn read(app: &AppHandle, site: &Site) -> Option<Cookies> {
-    let text = std::fs::read_to_string(path(app, site).ok()?).ok()?;
-    let stored: Stored = serde_json::from_str(&text).ok()?;
-    (!stored.cookies.is_empty()).then_some(stored.cookies)
+    if let Ok(legacy) = legacy_path(app, site) {
+        migrate(&legacy, site);
+    }
+    load(site)
 }
 
 pub fn remove(app: &AppHandle, site: &Site) {
-    if let Ok(path) = path(app, site) {
-        let _ = std::fs::remove_file(path);
+    if let Ok(legacy) = legacy_path(app, site) {
+        let _ = std::fs::remove_file(legacy);
+    }
+    if let Err(e) = erase_from(site, 0) {
+        log::warn!("could not clear {} from the credential store: {e:#}", site.file);
     }
 }
 
@@ -155,6 +229,31 @@ mod tests {
         assert!(jar
             .cookies(&"https://mxb-mods.com/wp-json".parse().unwrap())
             .is_none());
+    }
+
+    /// An older build's plain-text jar ends up in the credential store and off the disk, intact
+    /// even past Windows' 2560-byte limit on one credential.
+    #[test]
+    fn an_old_cookie_file_moves_into_the_credential_store_and_is_deleted() {
+        let site = Site {
+            file: Box::leak(format!("test_session_{}.json", std::process::id()).into_boxed_str()),
+            ..SITE
+        };
+        let cookies: Cookies = (0..40).map(|i| (format!("cookie_{i}"), "v".repeat(100))).collect();
+        let dir = std::env::temp_dir().join(format!("frost-cookie-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = dir.join(site.file);
+        std::fs::write(&legacy, serde_json::to_string(&Stored { cookies: cookies.clone() }).unwrap()).unwrap();
+
+        migrate(&legacy, &site);
+        assert!(!legacy.exists(), "the plain-text file is gone");
+        assert_eq!(load(&site), Some(cookies));
+
+        store(&site, &vec![("short".into(), "x".into())]).unwrap();
+        assert_eq!(load(&site), Some(vec![("short".into(), "x".into())]), "no stale tail");
+        erase_from(&site, 0).unwrap();
+        assert_eq!(load(&site), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

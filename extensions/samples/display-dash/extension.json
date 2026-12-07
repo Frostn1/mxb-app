@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-dash",
+  "name": "Display: Metrics Dash",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "A live dash on your bike model in the game: rpm bar with a shift light, gear, speed, lap time, place and the gap to the rider ahead. Draws on frost_custom1 parts.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-dash",
+  "permissions": ["game.read", "display.write"],
+  "categories": ["game"],
+  "tags": ["display", "dash", "telemetry", "live"],
+  "contributes": { "main": "main.html" }
+}

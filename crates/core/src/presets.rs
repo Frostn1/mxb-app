@@ -634,21 +634,13 @@ fn profile_write_error(path: &Path, err: std::io::Error) -> anyhow::Error {
     anyhow::Error::new(err).context(format!("writing {}", path.display()))
 }
 
-fn store_path(dir: &Path) -> PathBuf {
-    dir.join("presets.json")
-}
-
 pub fn load_presets(dir: &Path) -> Vec<Preset> {
-    match fs::read_to_string(store_path(dir)) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
-        Err(_) => Vec::new(),
-    }
+    mxb_public_core::presets::load_typed(dir)
 }
 
 fn write_presets(dir: &Path, presets: &[Preset]) -> anyhow::Result<()> {
-    fs::create_dir_all(dir)?;
-    fs::write(store_path(dir), serde_json::to_string_pretty(presets)?)?;
-    Ok(())
+    mxb_public_core::presets::store_typed(dir, presets)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))
 }
 
 pub fn save_preset(dir: &Path, mut preset: Preset) -> anyhow::Result<()> {

@@ -898,6 +898,7 @@ pub fn restore_if_idle(app: &tauri::AppHandle, why: &str) {
         log::warn!("[race] couldn't restore game plugins: {e:#}");
     }
     let Some(path) = journal_path(app) else { return };
+    drop_orphan_filter(&path, &filter_path(app));
     if !path.exists() {
         return;
     }
@@ -908,6 +909,18 @@ pub fn restore_if_idle(app: &tauri::AppHandle, why: &str) {
     let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let cfg = crate::config::load_or_detect(app).unwrap_or_default();
     restore_locked(app, &cfg, &path, why);
+}
+
+/// Remove a FrostMod filter no filtered journal owns.
+///
+/// Only the journal's restore took the filter away, so a journal deleted with the app's data,
+/// or one that won't parse, left FrostMod hiding every track but one at every later game start,
+/// with nothing in Manage to say why. A player reported it as "it deleted all my tracks".
+fn drop_orphan_filter(journal: &Path, filter: &Path) {
+    if filter.exists() && !read_journal(journal).is_some_and(|j| j.filtered) {
+        clear_filter(filter);
+        log::info!("[race] removed FrostMod's filter, which no Race mode session owned");
+    }
 }
 
 /// After a launch: if the game never turns up, don't leave the library narrowed.
@@ -1290,6 +1303,32 @@ mod journal_tests {
             started_at: 1_700_000_000_000,
             filtered: false,
         }
+    }
+
+    #[test]
+    fn a_filter_with_no_session_behind_it_is_removed() {
+        let root = tmp("orphan-filter");
+        let journal = root.join("data").join(JOURNAL_FILE);
+        let filter = root.join("frostmod").join(FILTER_FILE);
+
+        // The journal is gone (app data wiped): the filter hid every track but one forever.
+        touch(&filter);
+        drop_orphan_filter(&journal, &filter);
+        assert!(!filter.exists());
+
+        // An unreadable journal can't restore anything either.
+        touch(&filter);
+        touch(&journal);
+        fs::write(&journal, b"{ not json").unwrap();
+        drop_orphan_filter(&journal, &filter);
+        assert!(!filter.exists());
+
+        // A live filtered session keeps its filter until its own restore.
+        touch(&filter);
+        write_journal(&journal, &Journal { filtered: true, ..journal_for(&root) }).unwrap();
+        drop_orphan_filter(&journal, &filter);
+        assert!(filter.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

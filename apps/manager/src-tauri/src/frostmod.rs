@@ -47,6 +47,13 @@ fn open_reload_event() -> ffi::Handle {
 /// Signal FrostMod to re-scan the mods folder. Best-effort.
 #[cfg(windows)]
 pub(crate) fn signal_reload_now() -> ReloadOutcome {
+    // Only the plugin this app installed, as for commands. The event is named the same by
+    // every FrostMod, so with Game Integration off it reaches whatever copy sits in the game's
+    // plugins folder — one the app never updates. FrostMod 0.52.2 replayed an older build's
+    // reload table on beta21g and closed the game right after a track install (2026-12-02).
+    if !is_running() {
+        return ReloadOutcome::NotRunning;
+    }
     let handle = open_reload_event();
     if handle.is_null() {
         return ReloadOutcome::NotRunning;
@@ -796,6 +803,30 @@ mod tests {
     }
 
     use super::*;
+
+    /// A FrostMod the app didn't install (Game Integration off) still creates the reload
+    /// event; it must not get the reload. Sean's game closed on 2026-12-02 when a stale
+    /// 0.52.2 in the plugins folder took one after a track install.
+    #[cfg(windows)]
+    #[test]
+    fn reload_skips_a_frostmod_the_app_did_not_install() {
+        extern "system" {
+            fn CreateEventA(attrs: *mut c_void, manual_reset: i32, initial: i32, name: *const u8) -> ffi::Handle;
+            fn WaitForSingleObject(handle: ffi::Handle, ms: u32) -> u32;
+        }
+        use std::os::raw::c_void;
+        set_plugin_mode(None);
+        // SAFETY: valid NUL-terminated name; the handle is closed below.
+        let event = unsafe { CreateEventA(std::ptr::null_mut(), 0, 0, RELOAD_EVENT_NAME.as_ptr()) };
+        assert!(!event.is_null());
+
+        let outcome = signal_reload_now();
+        let signalled = unsafe { WaitForSingleObject(event, 0) } == 0;
+        unsafe { ffi::CloseHandle(event) };
+
+        assert!(matches!(outcome, ReloadOutcome::NotRunning));
+        assert!(!signalled, "the reload event was set for an unmanaged FrostMod");
+    }
 
     #[test]
     fn swap_command_json_shape_and_escaping() {

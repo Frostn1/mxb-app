@@ -9,12 +9,15 @@
 resolver = "2"
 members = [
     "crates/content",
+    "crates/mxb-core",
+    "crates/mxb-game",
+    "crates/mxb-extensions",
+    "crates/mxb-plugins",
+    "crates/mxb-mcp",
+    "crates/mxb-sdk",
     "vendor/mega",
     "crates/core",
     "apps/manager/src-tauri",
-    "apps/coach/src-tauri",
-    "apps/servers/src-tauri",
-    "apps/cinema/src-tauri",
 ]
 # `tools/mxb-fetcher` builds on its own on a bare Linux box (its README), with its own lockfile
 # and none of the apps' dependencies.

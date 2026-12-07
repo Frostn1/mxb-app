@@ -108,6 +108,15 @@ export function toExtFriend(f: FriendLike, now = Date.now()): ExtFriend {
   };
 }
 
+/** Live game data: the current snapshot, and a subscription to frames and events. */
+export interface ExtGameLive {
+  snapshot: () => Promise<unknown>;
+  /** The track's centreline, `{ length, points: [x, z][] }` from the start line, or null. */
+  track: () => Promise<unknown>;
+  /** Calls `onFrame` with each snapshot and `onEvent` with each event; returns the unsubscribe. */
+  subscribe: (onFrame: (s: unknown) => void, onEvent: (e: unknown) => void) => () => void;
+}
+
 /**
  * What an app hands the extension host. Each source is optional: an app that has no friends
  * list (the Studio) simply leaves it out, and the call answers "not available in this app".
@@ -119,6 +128,8 @@ export interface ExtensionDataSources {
   servers?: () => Promise<ExtServer[]>;
   friends?: () => Promise<ExtFriend[]>;
   gameState?: () => Promise<ExtGameState>;
+  /** The Game SDK's live feed (the manager only). Already fair: see docs/sdk/game.md. */
+  gameLive?: ExtGameLive;
   presets?: () => Promise<ExtPreset[]>;
   coach?: () => Promise<ExtCoachSession[]>;
   /** Open Frost's Studio on one of its screens. */

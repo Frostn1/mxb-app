@@ -1,0 +1,27 @@
+[package]
+name = "mxb-extensions"
+version = "0.1.0"
+description = "Manifest validation, packing, signing, and development tools for MXB App extensions."
+edition = "2021"
+authors = ["Sean Dahan (Frostn1)"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Frostn1/mxb-sdk"
+homepage = "https://github.com/Frostn1/mxb-sdk"
+documentation = "https://docs.rs/mxb-extensions"
+keywords = ["mx-bikes", "extensions", "sdk", "gamedev"]
+categories = ["game-development", "development-tools"]
+publish = false
+
+[dependencies]
+semver = "1"
+anyhow = "1"
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+getrandom = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+walkdir = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+

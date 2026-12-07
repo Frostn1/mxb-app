@@ -10,7 +10,7 @@ An extension can't touch your files, the game folder, keys, sign-ins or anything
 
 Building with an AI agent? Start with [extensions-ai-agents.md](extensions-ai-agents.md).
 
-Start from [`extensions/template`](../extensions/template). Three working samples are in [`extensions/samples`](../extensions/samples): **Dunes** (every kind of look), **Friends Online** (a tab, a command, settings and an AI tool) and **Coach Laps** (your MXB Coach sessions and best laps as a tab, plus a `best_laps` AI tool).
+Start from [`extensions/template`](../extensions/template). Three working samples are in [`extensions/samples`](../extensions/samples): **Dunes** (every kind of look), **Friends Online** (a tab, a command, settings and an AI tool) and **Coach Laps** (your MXB Coach sessions and best laps as a tab, plus a `best_laps` AI tool). **Lap Timer** reads the live game through the [Game SDK](game-sdk.md).
 
 ---
 
@@ -141,6 +141,7 @@ Every call returns a promise. A call needing a permission you weren't granted re
 | `mxb.servers.list()` | `servers.read` | `[{ name, address, players, maxPlayers, pingMs, passworded, location, track, session, rating }]` |
 | `mxb.friends.list()` | `friends.presence` | `[{ name, online, server, track, riders, lastSeenAt }]` |
 | `mxb.game.state()` / `.onChange(fn)` | `game.state` | `{ game, running }` |
+| `mxb.game.read()` / `.subscribe(fn, { rate })` / `.onEvent(fn)` | `game.read` | live game data: a [Game SDK](game-sdk.md) snapshot (your telemetry, laps, the timing screen), frames up to 20 a second, and events (laps, crashes, overtakes…) |
 | `mxb.presets.list()` | `presets.read` | `[{ name }]` |
 | `mxb.coach.sessions()` | `coach.read` | MXB Coach sessions, newest first: `[{ started, track, bike, category, event, laps, bestMs, cleanLaps }]` (`cleanLaps`: times of laps with no cut, reset or crash) |
 | `mxb.ui.toast(text, kind?)` | – | shows a toast (`info`, `success`, `error`) |
@@ -163,6 +164,7 @@ The install dialog lists what you ask for; the person can untick any of them, an
 | `servers.read` | See the public server list |
 | `friends.presence` | See which friends are online and where they ride. **Unticked by default**: it's other people's data. |
 | `game.state` | See whether the game is running |
+| `game.read` | Read live game data: your telemetry, your laps and the timing screen. Online, other riders' track positions are never included ([Game SDK](sdk/game.md#fairness)). |
 | `presets.read` | See your preset names |
 | `coach.read` | See your MXB Coach sessions and lap times |
 | `network` | Talk to its own servers (listed in `network`) |
@@ -170,6 +172,9 @@ The install dialog lists what you ask for; the person can untick any of them, an
 | `mcp.tools` | Offer tools to AI assistants through the app |
 
 Looks and tabs need no permission.
+
+The Game SDK and extension bridge are read-only. Extensions cannot send actions, commands, input,
+or settings to the game.
 
 ## 6. AI tools (MCP)
 

@@ -368,12 +368,6 @@ pub fn record_asset(app: &AppHandle, asset: SecureAsset) -> Result<(), String> {
 /// copy for its seal/unseal calls: the old `DllMain` started its hook thread inside the app,
 /// which then died without a word a few seconds after launch.
 fn source_dll(app: &AppHandle) -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("MXB_SECURE_DLL") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
     if MODULE_SHA256.is_some() {
         return downloaded_dll(app).filter(|p| p.exists());
     }
@@ -450,6 +444,12 @@ pub fn purge_stale_dlls(app: &AppHandle) {
 /// only a file with exactly this digest is ever used. Absent in local and public builds.
 const MODULE_SHA256: Option<&str> = option_env!("MXB_SECURE_DLL_SHA256");
 const MODULE_TAG: Option<&str> = option_env!("MXB_SECURE_DLL_TAG");
+/// The Linux and macOS release builds' bundled `mxbsecure.dll` and `mxbsecure-inject.exe`,
+/// baked in by the workflow from the files it bundles. Not [`MODULE_SHA256`]: that one also
+/// means "download the DLL", which only Windows does.
+const BUNDLED_DLL_SHA256: Option<&str> = option_env!("MXB_SECURE_BUNDLED_DLL_SHA256");
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const INJECTOR_SHA256: Option<&str> = option_env!("MXB_SECURE_INJECTOR_SHA256");
 
 /// Where the downloaded DLL lives: named by its digest, so a new build never reuses an old file.
 fn downloaded_dll(app: &AppHandle) -> Option<PathBuf> {
@@ -528,21 +528,30 @@ pub fn secure_dir(app: &AppHandle) -> Option<PathBuf> {
 /// replace it.
 fn stage_dll(app: &AppHandle, run_dir: &std::path::Path) -> Result<PathBuf, String> {
     let src = source_dll(app).ok_or("no mxbsecure.dll shipped with the app")?;
-    let dst = run_dir.join("mxbsecure.dll");
-    let bytes = std::fs::read(&src).map_err(|e| format!("reading {}: {e}", src.display()))?;
+    stage_pinned(&src, &run_dir.join("mxbsecure.dll"), MODULE_SHA256.or(BUNDLED_DLL_SHA256))
+}
+
+/// Copy `src` to `dst`. With a `pinned` digest, a file with any other one is refused before it
+/// is staged: the staged copy is what the game, the injector and this app run.
+fn stage_pinned(src: &std::path::Path, dst: &std::path::Path, pinned: Option<&str>) -> Result<PathBuf, String> {
+    let bytes = std::fs::read(src).map_err(|e| format!("reading {}: {e}", src.display()))?;
+    if pinned.is_some_and(|sha| !mxb_core::plugins::sha256_hex(&bytes).eq_ignore_ascii_case(sha)) {
+        return Err(format!("{} isn't the file this build expects", src.display()));
+    }
     // Bytes, not length: a rebuilt DLL is often the exact same size (PE sections are padded),
     // and comparing lengths kept injecting the old one.
-    let same = std::fs::read(&dst).is_ok_and(|old| old == bytes);
+    let same = std::fs::read(dst).is_ok_and(|old| old == bytes);
     if !same {
-        std::fs::write(&dst, &bytes).map_err(|e| format!("staging the DLL: {e}"))?;
+        std::fs::write(dst, &bytes).map_err(|e| format!("staging {}: {e}", dst.display()))?;
     }
     log::info!(
-        "[secure] DLL from {} ({} bytes, {})",
+        "[secure] {} from {} ({} bytes, {})",
+        dst.display(),
         src.display(),
         bytes.len(),
         if same { "already staged" } else { "staged" }
     );
-    Ok(dst)
+    Ok(dst.to_path_buf())
 }
 
 /// Make sure this session's `mxbsecure.dll` is downloaded and staged before any DPAPI seal or
@@ -579,18 +588,12 @@ pub async fn ensure_secure_dll(app: &AppHandle) {
 }
 
 /// Where the shipped `mxbsecure-inject.exe` is found (the Wine platforms — Linux/Proton and
-/// macOS), same priority as the DLL: an explicit override, the Tauri resource dir, then beside
+/// macOS), same priority as the DLL: the Tauri resource dir, then beside
 /// the app's executable. The release build cross-builds it once with mingw and both bundles
 /// carry it alongside the DLL.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn source_injector(app: &AppHandle) -> Option<PathBuf> {
     const NAME: &str = "mxbsecure-inject.exe";
-    if let Ok(p) = std::env::var("MXB_SECURE_INJECTOR") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
     if let Ok(res) = app.path().resource_dir() {
         for p in [res.join("resources").join(NAME), res.join(NAME)] {
             if p.exists() {
@@ -605,18 +608,13 @@ fn source_injector(app: &AppHandle) -> Option<PathBuf> {
 
 /// Stage the injector beside the DLL so both are reachable from inside the prefix. Byte-compared
 /// like [`stage_dll`], so a rebuilt injector replaces the old one but an unchanged one isn't
-/// recopied while the prefix might hold it open.
+/// recopied while the prefix might hold it open. Refused unless it is [`INJECTOR_SHA256`] when
+/// the build pins one.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn stage_injector(app: &AppHandle) -> Option<PathBuf> {
-    let dir = run_dir(app)?;
-    let src = source_injector(app)?;
-    let dst = dir.join("mxbsecure-inject.exe");
-    let bytes = std::fs::read(&src).ok()?;
-    let same = std::fs::read(&dst).is_ok_and(|old| old == bytes);
-    if !same {
-        std::fs::write(&dst, &bytes).ok()?;
-    }
-    Some(dst)
+fn stage_injector(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = run_dir(app).ok_or("no writable run dir for the injector")?;
+    let src = source_injector(app).ok_or("no mxbsecure-inject.exe shipped with the app")?;
+    stage_pinned(&src, &dir.join("mxbsecure-inject.exe"), INJECTOR_SHA256)
 }
 
 /// Write the manifest the DLL reads — `manifest.tsv` in the run dir, one tab-separated line per
@@ -788,7 +786,13 @@ pub fn arm(app: &AppHandle, dll_log_mark: Option<u64>) {
         // The game loaded its plugins when it started, so there is nothing to do in it now:
         // a plugin already in place is serving, and one written now serves from next start.
         match plugins_dir(app).ok_or_else(|| "the game folder isn't known".to_string())
-            .and_then(|plugins| install_plugin(&plugins, &dll, &dir))
+            .and_then(|plugins| {
+                let result = install_plugin(&plugins, &dll, &dir);
+                if result.is_ok() {
+                    crate::plugin_manifest::record_dir(&plugins);
+                }
+                result
+            })
         {
             Ok(Plugin::Current) => {
                 log::info!("[secure] game plugin serving {} asset(s)", assets.len());
@@ -1106,8 +1110,11 @@ async fn sync_plugin(app: &AppHandle) {
         install_plugin(&plugins, &dll, &dir)
     });
     match staged {
-        Ok(Plugin::Installed) => log::info!("[secure] installed the game plugin for {} asset(s)", assets.len()),
-        Ok(Plugin::Current) => {}
+        Ok(Plugin::Installed) => {
+            crate::plugin_manifest::record_dir(&plugins);
+            log::info!("[secure] installed the game plugin for {} asset(s)", assets.len());
+        }
+        Ok(Plugin::Current) => crate::plugin_manifest::record_dir(&plugins),
         Err(e) => log::warn!("[secure] couldn't install the game plugin: {e}"),
     }
 }
@@ -1138,7 +1145,7 @@ fn inject(app: &AppHandle, dll: &std::path::Path) -> Result<(), String> {
     let runner = crate::proton::find(cfg.game(), &cfg.wine_runner).map_err(|e| e.to_string())?;
 
     // The injector exe, staged beside the DLL so it too is reachable from inside the prefix.
-    let injector = stage_injector(app).ok_or("no mxbsecure-inject.exe shipped with the app")?;
+    let injector = stage_injector(app)?;
 
     // FrostMod is a Windows program: hand it the DLL as the prefix sees it (`Z:\…`), not `/home/…`.
     let dll_win = crate::proton::windows_path(&runner.prefix(), dll);
@@ -1204,7 +1211,7 @@ fn inject(app: &AppHandle, dll: &std::path::Path) -> Result<(), String> {
         );
     }
 
-    let injector = stage_injector(app).ok_or("no mxbsecure-inject.exe shipped with the app")?;
+    let injector = stage_injector(app)?;
     let dll_win = crate::winehost::windows_path(&prefix, dll);
     let exe_name = cfg.game().exe;
     let args = attach_args(exe_name, dll_win);
@@ -1282,6 +1289,43 @@ mod tests {
         assert!(!old_resource.exists() && !old_staged.exists(), "nothing stale is left to load");
         assert!(good_staged.exists(), "the pinned DLL is never touched");
         assert!(purge_stale_dlls_in(&paths, &pinned).is_empty(), "a second pass has nothing to do");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dll_that_isnt_the_pinned_one_is_never_staged() {
+        let dir = std::env::temp_dir().join(format!("frost-pinned-dll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let run = dir.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let good = dir.join("good.dll");
+        let evil = dir.join("evil.dll");
+        std::fs::write(&good, b"pinned module").unwrap();
+        std::fs::write(&evil, b"someone else's module").unwrap();
+        let pinned = mxb_core::plugins::sha256_hex(b"pinned module");
+
+        let dst = run.join("mxbsecure.dll");
+        assert!(stage_pinned(&evil, &dst, Some(&pinned)).is_err());
+        assert!(!dst.exists());
+        let staged = stage_pinned(&good, &dst, Some(&pinned)).unwrap();
+        assert_eq!(std::fs::read(staged).unwrap(), b"pinned module");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_swapped_injector_never_replaces_the_pinned_one() {
+        let dir = std::env::temp_dir().join(format!("frost-pinned-inject-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shipped = dir.join("mxbsecure-inject.exe");
+        let staged = dir.join("staged-inject.exe");
+        std::fs::write(&shipped, b"pinned injector").unwrap();
+        let pinned = mxb_core::plugins::sha256_hex(b"pinned injector");
+        stage_pinned(&shipped, &staged, Some(&pinned)).unwrap();
+
+        std::fs::write(&shipped, b"someone else's injector").unwrap();
+        assert!(stage_pinned(&shipped, &staged, Some(&pinned)).is_err());
+        assert_eq!(std::fs::read(&staged).unwrap(), b"pinned injector");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

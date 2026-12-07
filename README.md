@@ -56,11 +56,12 @@ Get it from **[mxbsecure.com/app](https://mxbsecure.com/app)**, or straight from
 - **[MXB Replay](https://mxbsecure.com/replay)**: cameras and cuts for replays, recorded
   for you — its panels open in Frost's Studio.
 
-Builds are unsigned, so Windows SmartScreen / macOS Gatekeeper will warn on
-first launch — choose _Run anyway_ / right-click _Open_.
+Windows builds are signed by Creste LLC (Azure Trusted Signing). macOS and Linux builds
+are not signed, so Gatekeeper may warn on first launch: right-click the app and choose _Open_.
 
 You only install once: the app checks for new releases on launch (and every 6
-hours), then downloads and installs them on restart.
+hours) and shows a banner when one is out. It installs only when you click _Install_,
+unless you turn on Settings → Install updates automatically.
 
 ## Screenshots
 
@@ -175,7 +176,8 @@ Running through all of it:
 - **Archives**: `.zip`, `.7z` and `.rar` are extracted natively; already-packaged
   `.pkz` / `.pnt` files are placed as-is.
 - **Self-update**: `tauri-plugin-updater` against the `latest.json` published with
-  each release; signature-verified, installs on restart.
+  each release; signature-verified, installs when you click the update banner (or by
+  itself if you turn on automatic installs).
 - **Supporters**: Settings → Supporters credits the people who bought a coffee on
   [Buy Me a Coffee](https://buymeacoffee.com/). The names come from
   [`supporters.json`](supporters.json) on `main`, fetched at runtime and cached —
@@ -205,7 +207,13 @@ Running through all of it:
 | [`site/`](site/) | The old landing page; the live one is [mxbsecure.com/app](https://mxbsecure.com/app). |
 
 The repo is a bun + Cargo workspace holding the MXB App and the file-format and 3D code it
-is built on (`crates/core`, `packages/shared`). The other mxbsecure apps are not open source.
+is built on (`crates/core`, `packages/shared`). Each release tag (`v*`) points at the source that
+release was built from.
+
+The code is licensed under the PolyForm Strict License 1.0.0 ([LICENSE](LICENSE)). Code published
+here up to 18 October 2026 stays under the MIT License ([LICENSE-MIT](LICENSE-MIT)); [NOTICE](NOTICE)
+has the details. A few modules are not in this repo and ship only as built code: `mxbsecure.dll`,
+`mxbsecure-inject.exe` and the modules listed in `apps/manager/src-tauri/build.rs`.
 
 ## Development
 

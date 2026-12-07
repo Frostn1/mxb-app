@@ -48,12 +48,14 @@ export const PERM_LABEL: Record<Permission, BaseTKey> = {
   "servers.read": "ext.perm.servers",
   "friends.presence": "ext.perm.friends",
   "game.state": "ext.perm.game",
+  "game.read": "ext.perm.gameRead",
   "presets.read": "ext.perm.presets",
   "coach.read": "ext.perm.coach",
   "studio.launch": "ext.perm.studio",
   network: "ext.perm.network",
   openExternal: "ext.perm.openExternal",
   "mcp.tools": "ext.perm.mcp",
+  "display.write": "ext.perm.display",
 };
 
 export function TrustBadge({ trust }: { trust: Trust }) {
@@ -252,6 +254,7 @@ function SettingField({ ext, def, value }: { ext: InstalledExtension; def: NonNu
           type={def.type === "number" ? "number" : "text"}
           defaultValue={value == null ? "" : String(value)}
           onBlur={(e) => set(def.type === "number" ? Number(e.target.value) : e.target.value.slice(0, 500))}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       )}
     </label>

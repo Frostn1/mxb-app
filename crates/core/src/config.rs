@@ -137,8 +137,9 @@ pub struct AppConfig {
     /// Offer beta builds through the in-app updater, not only full releases.
     pub beta_updates: bool,
     /// Install updates on their own: at launch, or once the app has sat unused. Never while
-    /// the game runs.
-    pub auto_updates: bool,
+    /// the game runs. Off by default; the old `autoUpdates` key is intentionally ignored so
+    /// upgrading does not turn unattended installs back on.
+    pub auto_install_updates: bool,
     /// Inject `mxbsecure.dll` into the running game so locked content can be opened.
     ///
     /// **Off by default, deliberately.** This reaches into a process the app usually did not
@@ -285,6 +286,9 @@ pub struct AppConfig {
     /// or where you are. Without it there is no way to tell a feature nobody uses from
     /// one nobody has mentioned.
     pub analytics_enabled: bool,
+    /// Send crash reports and the running game's module diagnostics. This is a separate,
+    /// explicit choice from anonymous usage counters and is off by default.
+    pub send_diagnostics: bool,
     /// This install's id for those counts: a random UUID, minted on first run and tied to
     /// nothing else. Blank until then, and blank forever if the setting is off.
     ///
@@ -527,7 +531,7 @@ impl Default for AppConfig {
             watch_mods_reload: true,
             race_mode: false,
             beta_updates: false,
-            auto_updates: true,
+            auto_install_updates: false,
             secure_content_inject: false,
             setup_complete: false,
             welcome_seen: false,
@@ -560,6 +564,7 @@ impl Default for AppConfig {
             cp_guid: String::new(),
             sync: SyncState::default(),
             analytics_enabled: true,
+            send_diagnostics: false,
             install_id: String::new(),
             survey_enabled: true,
             survey: SurveyState::default(),
@@ -1757,6 +1762,16 @@ fn parse_library_paths(vdf: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unattended_network_features_are_opt_in_and_legacy_auto_updates_is_ignored() {
+        let cfg: AppConfig = serde_json::from_str(r#"{"autoUpdates":true}"#).unwrap();
+        assert!(!cfg.auto_install_updates);
+        assert!(!cfg.send_diagnostics);
+        let saved = serde_json::to_value(cfg).unwrap();
+        assert_eq!(saved["autoInstallUpdates"], false);
+        assert!(saved.get("autoUpdates").is_none());
+    }
 
     fn scratch(tag: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(

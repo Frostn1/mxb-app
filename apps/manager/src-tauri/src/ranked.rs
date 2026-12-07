@@ -8,7 +8,7 @@
 //! followed by the SteamID64 in hex (checked against all 35 rider ids on their Records,
 //! Results and Season Ranks pages, 2026-09-08). The SteamID64 is the one this app is signed in
 //! as — the Steam sign-in the account is linked to, which Valve verified — and failing that the
-//! one [`crate::steamid`] reads off Steam's own `loginusers.vdf`, offline. So the player's own
+//! one [`crate::steamid`] reads from Steam's active-user signal, offline. So the player's own
 //! profile costs one request and no setup at all.
 //!
 //! The exception is someone who bought MX Bikes direct rather than on Steam: they set a

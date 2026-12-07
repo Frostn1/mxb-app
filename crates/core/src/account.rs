@@ -2,10 +2,9 @@
 //!
 //! MXB App claims a self-serve account the first time voice or paint sync needs one; the token
 //! lands in the shared config and every app in the lineup reads the same file. But Frost's Studio
-//! and MXB Coach can be opened on their own, before MXB App ever has, so the startup gate needs a
-//! way to get a token from any of them. That is all this is: return the token already in the
-//! config, or claim a device account (`POST /v1/account`) and save it, the same self-serve
-//! account MXB App would have made.
+//! and MXB Coach can be opened on their own, before MXB App ever has. Startup checks now read
+//! only an existing token; features that actually need an account call [`ensure_token`], which
+//! returns the token already in the config or claims a device account (`POST /v1/account`).
 //!
 //! It never enrolls with an invite and never links Steam — a device account is anonymous until
 //! the player signs in with Steam, which is exactly what the gate then asks them to do.
@@ -25,17 +24,24 @@ struct Claimed {
     token: String,
 }
 
+/// The shared account token already on this machine, without claiming one or doing any
+/// network I/O. Startup checks use this so opening an app never creates an account.
+pub fn existing_token(app: &AppHandle) -> Option<String> {
+    let cfg = config::load(app).unwrap_or_default();
+    let token = cfg.cp_token.trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
 /// The token this app talks to the control plane with, claiming a device account if it has none.
 ///
 /// Idempotent and shared: a token already in the config (claimed here or by MXB App) is returned
 /// untouched. An error means the control plane could not be reached — the caller treats that as
 /// "don't know", never as a reason to lock a paying player out.
 pub async fn ensure_token(app: &AppHandle) -> Result<String, String> {
-    let cfg = config::load_or_detect(app).unwrap_or_default();
-    let existing = cfg.cp_token.trim();
-    if !existing.is_empty() {
-        return Ok(existing.to_string());
+    if let Some(existing) = existing_token(app) {
+        return Ok(existing);
     }
+    let cfg = config::load_or_detect(app).unwrap_or_default();
 
     // A label only — what other riders would see beside a talking indicator. The account is the
     // identity, not this. Uses the enrolled name if there is one, else a placeholder; nothing

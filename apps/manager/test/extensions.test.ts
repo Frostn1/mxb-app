@@ -13,6 +13,7 @@ import {
 } from "@frost/shared/extensions/appearance";
 import { resolveInPackage, themeCss, viewCsp } from "@frost/shared/extensions/sandbox";
 import { PERMISSIONS, METHOD_PERMISSION } from "@frost/shared/extensions/permissions";
+import { PERMISSIONS as PUBLIC_PERMISSIONS } from "../../../packages/mxb-extensions/src/permissions";
 import { toExtFriend, toExtServer } from "@frost/shared/extensions/data";
 import { cleanLabel } from "@frost/shared/extensions/manifest";
 import { tierLabelText } from "@frost/shared/extensions/trust";
@@ -133,12 +134,21 @@ test("theme tokens handed to a view are re-checked", () => {
   expect(themeCss({ "font-family": "var(--font-family)" }, "dark")).not.toContain("font-family");
 });
 
-test("the permission list matches the backend's", () => {
+test("the app permission list matches the app backend's", () => {
   const rust = readFileSync(join(import.meta.dir, "../../../crates/core/src/extensions.rs"), "utf8");
   const block = rust.slice(rust.indexOf("pub const PERMISSIONS"), rust.indexOf("];", rust.indexOf("pub const PERMISSIONS")));
   const names = [...block.matchAll(/"([a-zA-Z.]+)"/g)].map((m) => m[1]);
   expect(names).toEqual([...PERMISSIONS]);
   for (const p of Object.values(METHOD_PERMISSION)) expect(PERMISSIONS).toContain(p);
+});
+
+test("the public SDK permission lists match and remain read-only", () => {
+  const rust = readFileSync(join(import.meta.dir, "../../../crates/mxb-extensions/src/lib.rs"), "utf8");
+  const block = rust.slice(rust.indexOf("pub const PERMISSIONS"), rust.indexOf("];", rust.indexOf("pub const PERMISSIONS")));
+  const names = [...block.matchAll(/"([a-zA-Z.]+)"/g)].map((m) => m[1]);
+  expect(names).toEqual([...PUBLIC_PERMISSIONS]);
+  expect(names).not.toContain("game.actions");
+  expect(PUBLIC_PERMISSIONS).not.toContain("game.actions" as never);
 });
 
 test("data handed to extensions carries no account ids, addresses or tokens", () => {
@@ -160,6 +170,21 @@ test("data handed to extensions carries no account ids, addresses or tokens", ()
 test("labels lose control and bidi characters", () => {
   expect(cleanLabel("Good‮evil\u0000")).toBe("Goodevil");
   expect(cleanLabel("x".repeat(100))).toHaveLength(40);
+});
+
+test("live game data is behind game.read: the snapshot, the stream and the track", () => {
+  expect(PERMISSIONS).toContain("game.read");
+  expect(METHOD_PERMISSION["game.read"]).toBe("game.read");
+  expect(METHOD_PERMISSION["game.stream"]).toBe("game.read");
+  expect(METHOD_PERMISSION["game.track"]).toBe("game.read");
+  // game.state stays the cheap "is it running" answer and grants nothing live.
+  expect(METHOD_PERMISSION["game.state"]).toBe("game.state");
+});
+
+test("the extension boundary is read-only and protects presence", () => {
+  expect(PERMISSIONS).not.toContain("game.actions" as never);
+  expect(METHOD_PERMISSION["game.act"]).toBeUndefined();
+  expect(METHOD_PERMISSION["game.read"]).toBe("game.read");
 });
 
 test("play button and component tokens compile to bounded CSS only", async () => {

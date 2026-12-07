@@ -75,7 +75,7 @@ import { useSavedServers } from "@/lib/useSavedServers";
 import { useGameRunning } from "@/lib/useGameRunning";
 import { isFull, useServerQueue } from "@/lib/useServerQueue";
 import { BoundedCache } from "@/lib/boundedCache";
-import { REGION_LABEL_KEY, REGION_ORDER, canonicalRegion, type RegionKey } from "@/lib/serverRegion";
+import { REGION_LABEL_KEY, REGION_ORDER, activeRegion, canonicalRegion, type RegionKey } from "@/lib/serverRegion";
 import { serverMatchesQuery } from "@/lib/serverClasses";
 import JoinServerDialog from "../Shell/JoinServerDialog";
 import { LoadingMark } from "../Shell/LoadingMark";
@@ -221,9 +221,11 @@ interface ServersProps {
   link?: { address: string } | null;
   /** Open the Crash protection page. Absent where FrostMod does not run: no strip then. */
   onOpenProtection?: () => void;
+  /** Open the Bikes browser with a friend's bike id prefilled. */
+  onFindBike: (bikeId: string) => void;
 }
 
-const Servers = ({ link, onOpenProtection }: ServersProps) => {
+const Servers = ({ link, onOpenProtection, onFindBike }: ServersProps) => {
   const t = useT();
   const [servers, setServers] = useState<MasterServer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -627,6 +629,7 @@ const Servers = ({ link, onOpenProtection }: ServersProps) => {
     const present = new Set((servers ?? []).map((s) => canonicalRegion(s.location)));
     return REGION_ORDER.filter((r) => present.has(r));
   }, [servers]);
+  const shownRegion = activeRegion(region, regions);
 
   const sortBy = useCallback(
     (key: SortMode) => {
@@ -645,7 +648,7 @@ const Servers = ({ link, onOpenProtection }: ServersProps) => {
     }
     // Favorites ignore the region, so a starred server abroad still shows.
     if (favesOnly) list = list.filter((s) => favs.has(s.address));
-    else if (region !== "all") list = list.filter((s) => canonicalRegion(s.location) === region);
+    else if (shownRegion !== "all") list = list.filter((s) => canonicalRegion(s.location) === shownRegion);
     if (hideEmpty) list = list.filter((s) => s.players > 0);
 
     const flip = dir === "desc" ? -1 : 1;
@@ -676,7 +679,7 @@ const Servers = ({ link, onOpenProtection }: ServersProps) => {
           return byName * flip;
       }
     });
-  }, [servers, query, showHidden, favesOnly, favs, region, hideEmpty, sort, dir]);
+  }, [servers, query, showHidden, favesOnly, favs, shownRegion, hideEmpty, sort, dir]);
 
   /** Everything the sweep found, minus what the app itself filtered out — the number the
    *  count compares against. */
@@ -700,9 +703,10 @@ const Servers = ({ link, onOpenProtection }: ServersProps) => {
     () =>
       (favesOnly ? 1 : 0) +
       (hideEmpty ? 1 : 0) +
-      (!favesOnly && region !== "all" ? 1 : 0) +
-      (showHidden ? 1 : 0),
-    [favesOnly, hideEmpty, region, showHidden],
+      (!favesOnly && shownRegion !== "all" ? 1 : 0) +
+      // Its toggle only shows while something is hidden.
+      (showHidden && hiddenCount > 0 ? 1 : 0),
+    [favesOnly, hideEmpty, shownRegion, showHidden, hiddenCount],
   );
 
   const { game } = useConfig();
@@ -1354,12 +1358,20 @@ const Servers = ({ link, onOpenProtection }: ServersProps) => {
           servers={known ?? []}
           actionFor={(ref) => {
             const s = (known ?? []).find((x) => x.address === ref.address);
-            return s ? friendJoinKind(s).kind : "missing";
+            return s ? friendJoinKind(s).kind : "join";
           }}
           onJoin={(ref) => {
             const s = (known ?? []).find((x) => x.address === ref.address);
-            if (s) joinFriend(s);
+            if (s) {
+              joinFriend(s);
+            } else {
+              // The same hand-off as an mxb://server link: fill the address, but leave the
+              // launch behind the dialog's Join button.
+              setLinkAddress(ref.address);
+              setJoinOpen(true);
+            }
           }}
+          onFindBike={onFindBike}
           onChanged={() => void friendsFeed.refresh()}
         />
       )}

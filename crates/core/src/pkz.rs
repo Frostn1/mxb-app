@@ -946,24 +946,48 @@ pub fn is_plain_zip(path: &Path) -> bool {
     mxb_content::is_plain_zip(path)
 }
 
-pub fn extract(path: &Path, out_dir: &Path) -> Result<Vec<String>> {
-    if is_plain_zip(path) {
-        return extract_plain(path, out_dir);
-    }
-    let _protected = acquire_protected_read();
+/// Whether these bytes are a sealed blob only the sidecar opens, judged from the header alone.
+pub fn is_sidecar_blob(bytes: &[u8]) -> bool {
     #[cfg(sidecar)]
     {
-        if let Some(written) = crate::sidecar::try_extract(path, out_dir)? {
-            return Ok(written);
-        }
+        return crate::sidecar::handles(bytes);
     }
-    bail!("unsupported .pkz (can't extract) for {path:?}");
+    #[cfg(not(sidecar))]
+    {
+        let _ = bytes;
+        false
+    }
+}
+
+/// Whether this player may open something locked to `locked_to`, as the game itself decides:
+/// the public lock (all zeros) opens for anyone, a GUID lock only for the player it names.
+/// `me` is that player's GUID as Steam reports it, asked only for a GUID lock, and never a GUID
+/// anyone typed in: a typed one would let any player open anyone's work.
+#[cfg(any(sidecar, test))]
+fn owner_may_open(locked_to: Option<&str>, me: impl FnOnce() -> Option<String>) -> bool {
+    match locked_to {
+        None => true,
+        Some(g) if g.bytes().all(|b| b == b'0') => true,
+        Some(g) => me().is_some_and(|me| me.eq_ignore_ascii_case(g)),
+    }
+}
+
+#[cfg(sidecar)]
+const LOCKED_TO_ANOTHER_PLAYER: &str = "locked to another player, and opens only for them";
+
+#[cfg(sidecar)]
+fn ensure_owner(locked_to: Option<String>) -> Result<()> {
+    if !owner_may_open(locked_to.as_deref(), crate::steamid::local_guid) {
+        bail!(LOCKED_TO_ANOTHER_PLAYER);
+    }
+    Ok(())
 }
 
 pub fn read_sidecar_blob(bytes: &[u8]) -> Option<Vec<u8>> {
     #[cfg(sidecar)]
     {
         if crate::sidecar::handles(bytes) {
+            ensure_owner(crate::sidecar::locked_guid(bytes)).ok()?;
             let _protected = acquire_protected_read();
             return crate::sidecar::read_blob(bytes).ok();
         }
@@ -984,6 +1008,7 @@ pub fn read_all(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     let _protected = acquire_protected_read();
     #[cfg(sidecar)]
     {
+        ensure_owner(crate::sidecar::locked_guid_of(path))?;
         return crate::sidecar::read_all(path);
     }
     #[cfg(not(sidecar))]
@@ -1003,6 +1028,7 @@ pub fn read_selected(
     let _protected = acquire_protected_read();
     #[cfg(sidecar)]
     {
+        ensure_owner(crate::sidecar::locked_guid_of(path))?;
         return crate::sidecar::read_selected(path, keep);
     }
     #[cfg(not(sidecar))]
@@ -1022,12 +1048,20 @@ pub fn entry_names(path: &Path) -> Result<Vec<String>> {
     if is_plain_zip(path) {
         return mxb_content::entry_names(path);
     }
-    let names = std::cell::RefCell::new(Vec::new());
-    read_selected(path, |n| {
-        names.borrow_mut().push(n.replace('\\', "/"));
-        false
-    })?;
-    Ok(names.into_inner())
+    let _protected = acquire_protected_read();
+    // Past the owner check on purpose: names are not content, and without them a bike locked
+    // to another player can't even be recognised as a bike when it is installed.
+    #[cfg(sidecar)]
+    {
+        let names = std::cell::RefCell::new(Vec::new());
+        crate::sidecar::read_selected(path, |n| {
+            names.borrow_mut().push(n.replace('\\', "/"));
+            false
+        })?;
+        return Ok(names.into_inner());
+    }
+    #[cfg(not(sidecar))]
+    bail!("unsupported .pkz (can't read) for {path:?}");
 }
 
 // Kept beside the other archive readers; no caller today.
@@ -1049,6 +1083,7 @@ pub fn read_entry(path: &Path, file_name: &str) -> Result<Option<Vec<u8>>> {
     let _protected = acquire_protected_read();
     #[cfg(sidecar)]
     {
+        ensure_owner(crate::sidecar::locked_guid_of(path))?;
         if let Some(bytes) = crate::sidecar::read_entry(path, file_name)? {
             return Ok(Some(bytes));
         }
@@ -1075,6 +1110,7 @@ pub(crate) fn read_selected_bytes(
     }
     #[cfg(sidecar)]
     {
+        ensure_owner(crate::sidecar::locked_guid(bytes))?;
         return Ok(crate::sidecar::decrypt_kcol_selected(bytes, keep)?
             .into_iter()
             .map(|e| (e.name.replace('\\', "/"), e.data))
@@ -1102,9 +1138,11 @@ pub(crate) fn entry_names_bytes(bytes: &[u8]) -> Result<Vec<String>> {
 }
 
 /// Resolve entry name under `out_dir`, dropping `..`/absolute (zip-slip guard).
+///
+/// Only the private sidecar's `try_extract` still names this, and nothing calls that: no app
+/// may write a locked archive's entries to disk. Delete both together.
+#[cfg(sidecar)]
 pub(crate) fn safe_dest(out_dir: &Path, name: &str) -> Option<PathBuf> {
-    // A `:` is a drive prefix (`C:x` would replace `out_dir` when joined) or an alternate
-    // data stream; neither belongs in an entry name.
     if name.contains(':') || name.contains('\0') {
         return None;
     }
@@ -1118,32 +1156,6 @@ pub(crate) fn safe_dest(out_dir: &Path, name: &str) -> Option<PathBuf> {
     } else {
         Some(out_dir.join(safe))
     }
-}
-
-fn extract_plain(path: &Path, out_dir: &Path) -> Result<Vec<String>> {
-    let file = std::fs::File::open(path).with_context(|| format!("open {path:?}"))?;
-    let mut archive = zip::ZipArchive::new(file).with_context(|| format!("open zip {path:?}"))?;
-    std::fs::create_dir_all(out_dir).with_context(|| format!("mkdir {out_dir:?}"))?;
-
-    let mut written = Vec::new();
-    for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx)?;
-        if !entry.is_file() {
-            continue;
-        }
-        let rel = entry.name()?.replace('\\', "/");
-        let Some(dest) = safe_dest(out_dir, &rel) else {
-            continue;
-        };
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent).with_context(|| format!("mkdir {parent:?}"))?;
-        }
-        let mut buf = Vec::with_capacity(entry.size() as usize);
-        entry.read_to_end(&mut buf)?;
-        std::fs::write(&dest, &buf).with_context(|| format!("write {dest:?}"))?;
-        written.push(rel);
-    }
-    Ok(written)
 }
 
 // ===========================================================================
@@ -1230,16 +1242,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn safe_dest_keeps_entries_under_the_output_folder() {
-        let out = Path::new("out");
-        for bad in ["C:x.pnt", "C:\\x.pnt", "C:/x.pnt", "a/x.pnt:stream", "a/x\0.pnt", ".."] {
-            assert!(safe_dest(out, bad).is_none(), "{bad:?} must be refused");
-        }
-        assert_eq!(
-            safe_dest(out, "../a\\b.pnt"),
-            Some(out.join(PathBuf::from("a").join("b.pnt")))
-        );
+    fn a_guid_lock_opens_only_for_the_steam_account_it_names() {
+        let me = || Some("FF0110000111111111".to_string());
+        assert!(owner_may_open(None, me));
+        assert!(owner_may_open(Some("000000000000000000"), || panic!("the public lock asks nobody")));
+        assert!(owner_may_open(Some("ff0110000111111111"), me));
+        assert!(!owner_may_open(Some("FF0110000122222222"), me));
+        assert!(!owner_may_open(Some("FF0110000111111111"), || None), "no Steam account, no GUID lock");
     }
+
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -1832,20 +1843,5 @@ mod tests {
         let thumbnail = meta.thumbnail.expect("the locked track carries card art");
         assert!(thumbnail.starts_with("data:image/jpeg;base64,"));
         eprintln!("{src}: thumbnail of {} chars", thumbnail.len());
-    }
-
-    /// `MXB_REAL_PKZ=<file> MXB_OUT=<dir> cargo test extract_pkz_to_env -- --ignored`
-    #[test]
-    #[ignore]
-    fn extract_pkz_to_env() {
-        let (Ok(src), Ok(out)) = (std::env::var("MXB_REAL_PKZ"), std::env::var("MXB_OUT")) else {
-            eprintln!("set MXB_REAL_PKZ and MXB_OUT to run");
-            return;
-        };
-        let written = extract(Path::new(&src), Path::new(&out)).expect("extract");
-        eprintln!("wrote {} files to {out}", written.len());
-        for w in written.iter().take(40) {
-            eprintln!("  {w}");
-        }
     }
 }

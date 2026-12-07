@@ -358,6 +358,11 @@ impl MappedBlock {
     const PLUGIN_NAME: &'static [u8] = b"Local\\FrostModPluginSession\0";
 
     fn open(name: &[u8]) -> Option<MappedBlock> {
+        // Unit tests never read a live game: the CI runners share a desktop with a running
+        // MXB App, whose FrostMod block would otherwise leak into tests that expect none.
+        if cfg!(test) {
+            return None;
+        }
         // SAFETY: a NUL-terminated name; a null return just means FrostMod isn't running.
         let handle = unsafe { ffi::OpenFileMappingA(ffi::FILE_MAP_READ, 0, name.as_ptr()) };
         if handle.is_null() {

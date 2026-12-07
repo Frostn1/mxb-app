@@ -19,11 +19,17 @@ import {
   onModsDehydrated,
   onProfileProblem,
   onTrainersRepaired,
+  onTrainerRepairNeeded,
+  pendingCrashReports,
   shareLogs,
+  sendCrashReportsNow,
+  trainerRepairNow,
+  trainerRepairStatus,
 } from "@frost/shared/api/mods";
 import type { ProfileProblem } from "@frost/shared/api/mods";
-import type { ModsDehydrated } from "@frost/shared/types";
+import type { ModsDehydrated, TrainerRepairStatus } from "@frost/shared/types";
 import { useFrostmod } from "@/Context/FrostmodContext";
+import { useGameRunning } from "@/lib/useGameRunning";
 import { Trans } from "@/i18n";
 import { useT } from "@/i18n";
 
@@ -50,6 +56,7 @@ import { useT } from "@/i18n";
  */
 export default function RuntimeBanner() {
   const t = useT();
+  const { running: gameRunning } = useGameRunning();
   const {
     runtimeWarning,
     installingRuntime,
@@ -66,6 +73,8 @@ export default function RuntimeBanner() {
   // in the game — by the time anyone reads this, the crash already happened.
   const [crashes, setCrashes] = useState(0);
   const [sendingCrash, setSendingCrash] = useState(false);
+  const [trainers, setTrainers] = useState<TrainerRepairStatus | null>(null);
+  const [repairingTrainers, setRepairingTrainers] = useState(false);
 
   // Announced once per game session by the backend, so a player who moves the folder stops
   // hearing about it from the next session on without anything having to invalidate here.
@@ -81,6 +90,7 @@ export default function RuntimeBanner() {
   // the recycle bin if they want it back. A toast says what happened and gets out of the way.
   useEffect(() => {
     const stop = onTrainersRepaired((info) => {
+      setTrainers(null);
       toast.success(t("trainers.repaired", { count: String(info.count) }), {
         description: info.examples.length
           ? t("trainers.repairedDesc", { what: info.examples.join(", ") })
@@ -91,9 +101,25 @@ export default function RuntimeBanner() {
   }, [t]);
 
   useEffect(() => {
-    void crashDumpsWaiting()
-      .then(setCrashes)
-      .catch(() => setCrashes(0));
+    void trainerRepairStatus().then(setTrainers).catch(() => setTrainers(null));
+    const stop = onTrainerRepairNeeded(setTrainers);
+    return () => void stop.then((off) => off());
+  }, []);
+
+  // Two things can wait for the player's OK: crash reports FrostMod wrote (sent only when
+  // "Send diagnostics" is on, or from here on a click) and game dumps (shared as logs on a
+  // click, as before). One bar offers both.
+  const [reports, setReports] = useState(0);
+  const [dumps, setDumps] = useState(0);
+  const recount = async () => {
+    const r = await pendingCrashReports().catch(() => 0);
+    const d = await crashDumpsWaiting().catch(() => 0);
+    setReports(r);
+    setDumps(d);
+    setCrashes(r + d);
+  };
+  useEffect(() => {
+    void recount();
   }, []);
 
   // Asked, one way or the other. The bar goes whichever button they pressed: a player who
@@ -102,16 +128,38 @@ export default function RuntimeBanner() {
     if (send) {
       setSendingCrash(true);
       try {
-        const share = await shareLogs();
-        toast.success(t("crash.sent"), { description: `${t("crash.sentDesc")} ${share.url}` });
+        let url = "";
+        if (reports > 0) {
+          const sent = await sendCrashReportsNow();
+          if (sent === 0) throw new Error("no report was sent");
+        }
+        if (dumps > 0) url = (await shareLogs()).url;
+        toast.success(t("crash.sent"), { description: url ? `${t("crash.sentDesc")} ${url}` : t("crash.sentDesc") });
       } catch {
         toast.error(t("crash.failed"), { description: t("crash.failedDesc") });
       } finally {
         setSendingCrash(false);
       }
     }
+    // Dumps are offered once either way; reports stay pending until sent.
     await crashDumpsOffered().catch(() => {});
+    if (send) {
+      await recount();
+      return;
+    }
     setCrashes(0);
+  };
+
+  const repairTrainers = async () => {
+    setRepairingTrainers(true);
+    try {
+      await trainerRepairNow();
+      setTrainers(null);
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setRepairingTrainers(false);
+    }
   };
 
   if (strayWarning) {
@@ -141,7 +189,25 @@ export default function RuntimeBanner() {
     );
   }
 
-  // The game died last session and left a dump. Below the runtime bars, which are things
+  if (!runtimeWarning && trainers && trainers.count > 0) {
+    return (
+      <Bar
+        tone="danger"
+        body={<Trans k="trainers.needRepair" values={{ count: String(trainers.count) }} />}
+        pitch={gameRunning ? t("trainers.closeGame") : ""}
+        action={t("trainers.repair")}
+        actionIcon={Download}
+        busyLabel={t("trainers.repairing")}
+        busy={repairingTrainers}
+        actionDisabled={gameRunning}
+        onAction={() => void repairTrainers()}
+        onDismiss={() => setTrainers(null)}
+        dismissLabel={t("runtime.dismiss")}
+      />
+    );
+  }
+
+  // The game died last session and left a report. Below the runtime bars, which are things
   // that stop FrostMod reaching the game at all, and above the cloud one, which is a folder
   // that makes the game slow — this is the only bar about something that already happened,
   // and the only one whose button sends a file off the machine.

@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn opaque_unsafe_duplicate_and_oversized_inputs_fail_closed() {
-        assert!(read_selected_bytes(b"KCOL", 32, |_| true).is_err());
+        assert!(read_selected_bytes(b" opaque", 32, |_| true).is_err());
         assert!(read_selected_bytes(&package(&[("../escape", b"x")]), 32, |_| true).is_err());
         assert!(read_selected_bytes(
             &package(&[("Track/A.trh", b"x"), ("track/a.TRH", b"y")]),

@@ -53,7 +53,8 @@
       "purpose": "to make paints, tracks, replays and other content for MX Bikes, for your own use and to share.",
       "content": "Files you make with the Software are yours, or belong to whoever owns what you built them from. We claim no rights in them. You are responsible for having the rights to what you use and to anything you publish.",
       "competing": "product or service",
-      "output": "what it makes"
+      "output": "what it makes",
+      "private": true
     },
     {
       "dir": "apps/manager",
@@ -73,7 +74,8 @@
       "purpose": "to record and review your own MX Bikes riding, for your own use.",
       "content": "Your recordings and the data the Software keeps about your riding are yours. We claim no rights in them. You are responsible for anything you publish.",
       "competing": "product or service",
-      "output": "its recordings and advice"
+      "output": "its recordings and advice",
+      "private": true
     },
     {
       "dir": "apps/servers",
@@ -83,7 +85,8 @@
       "purpose": "to set up and run MX Bikes servers you are allowed to run, for your own use.",
       "content": "Your server settings and files are yours, or belong to whoever owns them. We claim no rights in them. You are responsible for your servers and for anything you publish on them.",
       "competing": "product or service",
-      "output": "the servers it sets up"
+      "output": "the servers it sets up",
+      "private": true
     },
     {
       "dir": "apps/cinema",
@@ -93,7 +96,8 @@
       "purpose": "to turn your own MX Bikes riding into scenes, pictures and clips, for your own use and to share.",
       "content": "Scenes, pictures and clips you make with the Software are yours, or belong to whoever owns the tracks, bikes and gear they show. We claim no rights in them. You are responsible for having the rights to what you use and to anything you publish.",
       "competing": "product or service",
-      "output": "the scenes it builds"
+      "output": "the scenes it builds",
+      "private": true
     }
   ]
 }

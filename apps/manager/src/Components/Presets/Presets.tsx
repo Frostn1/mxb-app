@@ -17,6 +17,7 @@ import {
   CopyPlus,
   X,
   Box,
+  Bike,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@frost/shared/lib/utils";
@@ -101,9 +102,12 @@ import { useGearPaints } from "@frost/shared/lib/useGearPaints";
 import { copyText } from "../../lib/clipboard";
 import { DownloadBar, PRESET_BUNDLE_SLUG, UploadBar } from "../Share/TransferBar";
 import { supportMoment } from "@frost/shared/api/support";
+import { usePresetThumb } from "./usePresetThumb";
 
 // Its own chunk: the 3D viewer brings three.js with it, and the list mustn't wait on that.
 const PresetPreview = lazy(() => import("./PresetPreview"));
+const PresetStage = lazy(() => import("./PresetStage"));
+const ThumbRenderer = lazy(() => import("./ThumbRenderer"));
 
 function humanSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -530,6 +534,17 @@ export default function Presets({
             <div className="flex min-h-0 flex-1 gap-5 overflow-hidden px-7 pb-6">
           {/* Builder */}
           <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+            {/* The look being built, on the rider and bike, as Apply would put it in game. Only
+                while this pane is showing: a hidden WebGL canvas still costs a context. */}
+            {mode === "look" && (
+              <Suspense
+                fallback={
+                  <div className="h-[340px] w-full flex-none animate-pulse rounded-xl border border-white/[0.07] bg-card/40" />
+                }
+              >
+                <PresetStage loadout={loadout} bike={bike} scans={scans} />
+              </Suspense>
+            )}
             {/* Target row */}
             <div className="flex flex-wrap items-end gap-3 rounded-xl border border-white/[0.07] bg-card/40 p-3.5">
               <label className="flex min-w-[140px] flex-col gap-1">
@@ -754,6 +769,8 @@ export default function Presets({
                 <PresetCard
                   key={p.name}
                   preset={p}
+                  bike={bike}
+                  scans={scans}
                   applying={applyingId === p.name}
                   disabled={applyingId !== null}
                   editing={editing !== null && editing.toLowerCase() === p.name.toLowerCase()}
@@ -771,6 +788,11 @@ export default function Presets({
               ))
             )}
           </aside>
+            {mode === "look" && (
+              <Suspense fallback={null}>
+                <ThumbRenderer />
+              </Suspense>
+            )}
             </div>
           </RetainedPane>
         </>
@@ -839,6 +861,8 @@ export default function Presets({
 
 function PresetCard({
   preset,
+  bike,
+  scans,
   applying,
   disabled,
   editing,
@@ -852,6 +876,8 @@ function PresetCard({
   onPreview3d,
 }: {
   preset: Preset;
+  bike: string;
+  scans: Scans | null;
   applying: boolean;
   disabled: boolean;
   editing: boolean;
@@ -865,6 +891,7 @@ function PresetCard({
   onPreview3d: () => void;
 }) {
   const t = useT();
+  const thumb = usePresetThumb(preset, bike, scans, true);
   return (
     <div
       className={cn(
@@ -874,6 +901,28 @@ function PresetCard({
         editing ? "border-primary/50 bg-primary/[0.06]" : "border-transparent bg-card",
       )}
     >
+      {/* The preset on the rider and bike, rendered once and cached. Opens the full 3D view. */}
+      <button
+        ref={thumb.ref}
+        type="button"
+        onClick={onPreview3d}
+        title={t("presets.preview3d", { name: preset.name })}
+        className="relative block aspect-[4/3] w-full overflow-hidden rounded-md bg-foreground/[0.05] text-muted-foreground"
+      >
+        {thumb.src ? (
+          <img src={thumb.src} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <Bike
+            className={cn(
+              "absolute left-1/2 top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 opacity-40",
+              thumb.state === "pending" && "animate-pulse",
+            )}
+          />
+        )}
+        {thumb.hasIssues && (
+          <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-warning ring-1 ring-background" />
+        )}
+      </button>
       <div className="flex items-start justify-between gap-2">
         <button
           onClick={onLoad}

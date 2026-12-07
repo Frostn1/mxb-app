@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-roadbook",
+  "name": "Display: Roadbook",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "A rally roadbook on your bike model in the game: numbered boxes for the corners ahead with total and partial distance, a tulip and danger marks, beside a trip meter and your CAP heading. Draws on frost_custom5 parts.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-roadbook",
+  "permissions": ["game.read", "display.write"],
+  "categories": ["game"],
+  "tags": ["display", "roadbook", "rally", "telemetry", "live"],
+  "contributes": { "main": "main.html" }
+}

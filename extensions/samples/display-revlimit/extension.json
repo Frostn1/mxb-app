@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-revlimit",
+  "name": "Display: Rev Limiter",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "A shift-light bar on your bike model in the game: it fills with rpm up to your bike's real rev limit and flashes when you hit it, with a big gear and rpm readout. Draws on frost_custom5 parts (512x256, landscape).",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-revlimit",
+  "permissions": ["game.read", "display.write"],
+  "categories": ["game"],
+  "tags": ["display", "rpm", "shift light", "telemetry", "live"],
+  "contributes": { "main": "main.html" }
+}

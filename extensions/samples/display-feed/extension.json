@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-feed",
+  "name": "Display: Feed",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "A social feed being scrolled on a tablet, looped and muted, on frost_custom5 parts of your bike or gear model in the game.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-feed",
+  "permissions": ["display.write"],
+  "categories": ["game"],
+  "tags": ["display", "video"],
+  "contributes": { "main": "main.html" }
+}

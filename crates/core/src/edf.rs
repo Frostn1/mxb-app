@@ -1661,6 +1661,9 @@ fn read_sub_group(
     tot_tris: usize,
     tot_verts: usize,
 ) -> Option<(usize, usize, usize, usize)> {
+    if o + 24 > b.len() {
+        return None;
+    }
     let tri_start = u32le(b, o) as usize;
     let first_vs = u32le(b, o + 8) as usize;
     let (mut tri_total, mut vc_total) = (0usize, 0usize);
@@ -1701,6 +1704,9 @@ fn read_sub_group_ranges(
     tot_tris: usize,
     tot_verts: usize,
 ) -> Option<Vec<(usize, usize, usize, usize)>> {
+    if o + 24 > b.len() {
+        return None;
+    }
     let tri_start = u32le(b, o) as usize;
     let first_vs = u32le(b, o + 8) as usize;
     let (mut tri_total, mut vc_total) = (0usize, 0usize);
@@ -4266,6 +4272,16 @@ rwheel_max = 0, -0.001, -0.5683\n";
                 let _ = other;
             }
         }
+    }
+
+    /// A placement matrix in a file's last 148 bytes has no group block after it. A short
+    /// `.edf` (a helmet's collision mesh, or one cut off mid-download) ends exactly like this,
+    /// and reading the missing block's first words aborted the app on opening Presets.
+    #[test]
+    fn a_matrix_at_the_end_of_the_file_is_not_a_submesh() {
+        let mut b = vec![0u8; 100];
+        b.extend(IDENTITY.iter().flat_map(|v| v.to_le_bytes()));
+        assert!(collect_sub_cands(&b).is_empty());
     }
 }
 

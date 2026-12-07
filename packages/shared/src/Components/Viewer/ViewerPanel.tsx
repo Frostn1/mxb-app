@@ -72,6 +72,8 @@ interface ViewerPanelProps {
   onRiderRig?: (rig: PosableRig | null) => void;
   /** Handed the way to take a photo of whichever canvas is on screen. */
   onCaptureReady?: (capture: CaptureFn | null) => void;
+  /** Reports model resolution so automated captures can wait for a complete frame. */
+  onBusyChange?: (busy: boolean) => void;
   /**
    * Look, don't touch: orbit and zoom only. No pose or placement panels, no tyre picker and
    * no expand button — for a preview that sits inside a dialog of its own, like a saved
@@ -150,6 +152,7 @@ export function ViewerPanel({
   photo = false,
   onRiderRig,
   onCaptureReady,
+  onBusyChange,
   readOnly = false,
   tyres: fixedTyres,
   className,
@@ -362,6 +365,7 @@ export function ViewerPanel({
   // Suppress the stand-in rider while loading, but never hide the bike stand-in.
   const riderLoading = drawsRider && mode !== "both" && loading;
   const busy = (drawsRider && loading) || (drawsBike && bikeLoading);
+  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
   // Stale-model warning, per half — with two of them the badge has to say which one is out
   // of date, or "preview is out of date" points at whichever model you happen to be reading.
   const staleKey = drawsRider && loadError

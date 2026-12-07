@@ -19,6 +19,49 @@ export interface Friend {
   lastSeenAt: number | null;
 }
 
+export interface RiderPaint {
+  slot: string;
+  fileName: string;
+  sha256: string;
+  size: number;
+  relDest: string;
+}
+
+export interface RiderModels {
+  rider?: string;
+  helmet?: string;
+  boots?: string;
+  bikes?: { bikeId: string; swap: string }[];
+}
+
+export interface FriendProfile extends Friend {
+  avatar: string;
+  loadout: {
+    bikes: { bikeId: string; paints: RiderPaint[] }[];
+    models: RiderModels | null;
+  };
+}
+
+export interface FriendLocalModels {
+  bikes: {
+    bikeId: string;
+    modelSource: string | null;
+    paintPaths: string[];
+    paintName: string | null;
+  }[];
+  rider: string | null;
+  helmet: string | null;
+  boots: string | null;
+  riderName: string | null;
+  helmetName: string | null;
+  bootsName: string | null;
+  helmetPaint: string | null;
+  suitPaint: string | null;
+  bootsPaint: string | null;
+  glovesPaint: string | null;
+  gogglesPaint: string | null;
+}
+
 export interface Person {
   accountId: string;
   riderName: string;
@@ -41,6 +84,23 @@ export interface SearchResult extends Person {
 }
 
 export const friendsList = () => invoke<FriendsState>("friends_list");
+
+/** The click that turns friends on: claims the account the list needs (none exists before). */
+export const friendsEnable = () => invoke<FriendsState>("friends_enable");
+
+export const friendsProfile = (accountId: string) =>
+  invoke<FriendProfile>("friends_profile", { accountId });
+
+export const friendsMyProfile = () => invoke<FriendProfile>("friends_my_profile");
+
+export const friendsSyncPaints = (accountId: string) =>
+  invoke<{ installed: number; skipped: number }>("friends_sync_paints", { accountId });
+
+export const friendsLocalModels = (accountId: string | "me") =>
+  invoke<FriendLocalModels>("friends_local_models", { accountId });
+
+export const friendsPaintThumb = (sha256: string) =>
+  invoke<string>("friends_paint_thumb", { sha256 });
 
 export const friendsSearch = (query: string) =>
   invoke<{ results: SearchResult[] }>("friends_search", { query }).then((r) => r.results);

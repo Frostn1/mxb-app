@@ -40,6 +40,8 @@ Share the `.mxbext`. Others install it from **Install from file…**, or from a 
 - Add `allow-same-origin`, or try to reach `parent`, `top`, Tauri or `window.ipc`. It can't, and an extension that tries reads as malicious.
 - Ship CSS meant for the app itself. Looks go in `contributes.themes` / `buttonStyles` / `backgrounds` / `fonts` as data.
 - Put secrets in the package. Anyone can unzip a `.mxbext`.
+- Try to send actions, commands, input, or settings to the game. The Game SDK and extension
+  bridge are read-only.
 
 ---
 

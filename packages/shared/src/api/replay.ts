@@ -15,7 +15,7 @@ import { invoke } from "@tauri-apps/api/core";
  */
 
 /** What the mod says it is doing. `playing` is what starts a recording. */
-export type TakeState = "playing" | "idle";
+export type TakeState = "playing" | "replay" | "idle";
 
 /** The take signal, as the mod writes it to `FrostReplay/take.json`. */
 export interface Take {
@@ -68,6 +68,12 @@ export interface ReplayStatus {
   /** The game has taken the screen exclusively. Only a problem without `ddagrab`. */
   exclusiveFullscreen: boolean;
   error: string | null;
+  /** A replay is open in the game right now (MXB Replay 1.0.3+ says so). */
+  inReplay: boolean;
+  /** The last recording finished this session. */
+  saved: string | null;
+  /** ffmpeg is being fetched in the background. */
+  preparing: boolean;
 }
 
 /** How much the encoder is asked to keep. */
@@ -160,4 +166,25 @@ export function replayOutDir(): Promise<string> {
 /** Fetch an ffmpeg into the Studio's own folder. Resolves with where it landed. */
 export function fetchFfmpeg(): Promise<string> {
   return invoke<string>("replay_fetch_ffmpeg");
+}
+
+/** The sound devices this machine's ffmpeg can record from, by the names the Sound setting
+ *  stores. Empty when there is no ffmpeg yet. Runs ffmpeg once, so it is asked for when the
+ *  settings are opened, not on a timer. */
+export function replayAudioDevices(): Promise<string[]> {
+  return invoke<string[]>("replay_audio_devices");
+}
+
+/** Get recording ready without asking: fetches ffmpeg in the background if it's missing.
+ *  Returns at once; progress arrives on the status event as `preparing`. */
+export function replayPrepare(): Promise<void> {
+  return invoke<void>("replay_prepare");
+}
+
+/** What [`replayEnsureMod`] found or did. */
+export type ModInstall = "ready" | "installed" | "closeGame" | "unavailable";
+
+/** Copy MXB Replay's in-game files into the game if they're missing or older. */
+export function replayEnsureMod(): Promise<ModInstall> {
+  return invoke<ModInstall>("replay_ensure_mod");
 }

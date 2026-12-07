@@ -27,6 +27,7 @@ import {
   resetModsVerification,
   riderTarget,
   routesByContent,
+  installTarget,
   scanSubpaths,
   resolveInitialFolder,
   uninstallMod,
@@ -71,6 +72,7 @@ import { ActionBar, StateChip, WishButton } from "../ModPage/ActionBar";
 import { useWishlist, wishId } from "../../lib/useWishlist";
 import MediaPanel, { type Figure } from "../ModPage/Media";
 import { Note, Panel } from "../ModPage/Panels";
+import RequiredModels, { RequiredModelRows, useRequiredModels } from "./RequiredModels";
 
 interface ModDetailProps {
   slug: string;
@@ -131,8 +133,9 @@ export default function ModDetail({
   const { game } = useConfig();
   const wishlist = useWishlist();
   const wishKey = wishId("browse", slug);
-  const livery = isLiveryContext(modType, categoryId);
-  const sound = isSoundContext(modType, categoryId);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const livery = isLiveryContext(modType, categoryId, detail?.categories);
+  const sound = isSoundContext(modType, categoryId, detail?.categories);
   // Which rider folder this category installs into — a gear model's paints, something worn
   // on the rider model, or a model of its own. `null` when the category doesn't say.
   const rider = useMemo(
@@ -140,7 +143,6 @@ export default function ModDetail({
     [game, modType, categoryId],
   );
   const [derivedDest, setDerivedDest] = useState(false);
-  const [detail, setDetail] = useState<Detail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // The raw file list — only for destination folders and their counts. The badge uses
   // the `installed` index prop, which also sees folders and paints.
@@ -163,6 +165,7 @@ export default function ModDetail({
 
   const { activeFor, startPendingInstall, startImport } = useInstall();
   const myActive = activeFor(slug);
+  const requiredModels = useRequiredModels(detail, reloadKey);
 
   useEffect(() => {
     let cancelled = false;
@@ -201,8 +204,8 @@ export default function ModDetail({
                   modType,
                   d.title,
                   inst,
-                  livery,
-                  sound,
+                  isLiveryContext(modType, categoryId, d.categories),
+                  isSoundContext(modType, categoryId, d.categories),
                   d.categories,
                   bikeTargets,
                 );
@@ -220,7 +223,7 @@ export default function ModDetail({
     return () => {
       cancelled = true;
     };
-  }, [slug, modType, livery, sound, game, rider, reloadKey]);
+  }, [slug, modType, categoryId, game, rider, reloadKey]);
 
   const folderCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -284,8 +287,8 @@ export default function ModDetail({
     else setDialogOpen(true);
   };
 
-  const handleConfirm = ({ destFolder, mirror }: InstallChoice) => {
-    localStorage.setItem(destKey, destFolder);
+  const handleConfirm = ({ subpath, destFolder, picked, mirror }: InstallChoice) => {
+    localStorage.setItem(destKey, picked);
     setDialogOpen(false);
     // A mod always has mirrors, so the dialog always returns one here; the field is optional
     // only because a shop purchase, which has a single file, uses the same dialog.
@@ -293,20 +296,20 @@ export default function ModDetail({
     if (isBlockedDownload(mirror)) {
       setBlocked({ mirror, step1: false });
       // pre-remember the chosen folder for the import step
-      localStorage.setItem(destKey, destFolder);
+      localStorage.setItem(destKey, picked);
     } else if (detail) {
       const title = detail.title;
       // Resolved in the queue: our copy of the same file, when the mirror holds one.
       startPendingInstall({
         slug,
         title,
-        subpath: modType.installSubpath,
+        subpath,
         resolve: async () => {
           const link = await preferMirror(game.id, slug, mirror);
           return {
             slug,
             title,
-            subpath: modType.installSubpath,
+            subpath,
             destFolder,
             categoryId,
             url: link.url,
@@ -329,8 +332,7 @@ export default function ModDetail({
     startImport({
       slug,
       title: detail.title,
-      subpath: modType.installSubpath,
-      destFolder: localStorage.getItem(destKey) ?? "",
+      ...installTarget(modType, localStorage.getItem(destKey) ?? ""),
       categoryId,
       path: picked,
     });
@@ -529,6 +531,7 @@ export default function ModDetail({
 
         {/* right: the state card, then what holds for every state */}
         <div className="flex w-[320px] flex-none flex-col gap-3 overflow-y-auto pb-1">
+          <RequiredModels rows={requiredModels} />
           <Panel label={t("modDetail.stageDownload")}>
             {myActive && idx >= 0 ? (
               <InstallProgress
@@ -629,6 +632,11 @@ export default function ModDetail({
           folderCounts={folderCounts}
           initialFolder={initialFolder}
           sound={sound}
+          requiredModels={
+            requiredModels.some((row) => !row.installedAs) ? (
+              <RequiredModelRows rows={requiredModels.filter((row) => !row.installedAs)} compact />
+            ) : undefined
+          }
           onConfirm={handleConfirm}
         />
       )}

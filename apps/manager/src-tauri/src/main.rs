@@ -21,6 +21,7 @@ pub(crate) use mxb_core::{antidebug, appgate as gate};
 mod cookie_session;
 mod crashreports;
 mod downloads;
+mod display_page;
 mod dropzone;
 mod feel;
 mod fileshare;
@@ -31,7 +32,10 @@ pub(crate) use mxb_core::game;
 pub(crate) use mxb_core::{docsdir, gamefolders};
 use mxb_core::fileinfo;
 mod gameproc;
+mod gamesdk;
 mod gameplugins;
+mod game_cleanup;
+mod plugin_manifest;
 mod viewonly;
 mod gamecache;
 mod crashlog;
@@ -42,6 +46,7 @@ mod imgcache;
 mod install;
 #[cfg(test)]
 mod install_layouts_tests;
+mod launchguard;
 mod ledger;
 pub(crate) use mxb_core::library;
 mod liveshare;
@@ -74,8 +79,6 @@ mod roster;
 /// Beta capture aid: logs the running build's fingerprint and, on request, a memory region's
 /// bytes, so a clean-install baseline can be read off the app log to arm state invariants.
 mod statedump;
-/// Uploading a rider's own mod to the mxbsecure catalogue (`/v1/uploads`).
-mod modupload;
 mod storage;
 /// What the running game's own memory says about itself — digests of named regions, compared
 /// against a per-build baseline the control plane holds. The client half of state invariants.
@@ -1652,6 +1655,42 @@ fn crash_dumps_waiting(app: tauri::AppHandle) -> usize {
 #[tauri::command]
 fn crash_dumps_offered(app: tauri::AppHandle) {
     crashreports::mark_dumps_offered(&frostmod_manage::frostmod_dir(&app));
+}
+
+/// Small crash reports waiting on disk; reading the count never sends them.
+#[tauri::command]
+fn pending_crash_reports(app: tauri::AppHandle) -> usize {
+    crashreports::pending(&frostmod_manage::frostmod_dir(&app)).len()
+}
+
+#[tauri::command]
+fn trainer_repair_status(app: tauri::AppHandle) -> trainerfix::Status {
+    let cfg = config::load_or_detect(&app).unwrap_or_default();
+    trainerfix::status(&cfg)
+}
+
+#[tauri::command]
+fn trainer_repair_now(app: tauri::AppHandle) -> Result<trainerfix::Status, String> {
+    if gameproc::is_game_running() {
+        return Err("Close the game before repairing trainer files.".into());
+    }
+    let cfg = config::load_or_detect(&app).unwrap_or_default();
+    Ok(trainerfix::repair_and_report(&app, &cfg))
+}
+
+/// Send pending crash reports once because the player pressed the button, even when the
+/// standing diagnostics preference is off.
+#[tauri::command]
+async fn send_crash_reports_now(app: tauri::AppHandle) -> usize {
+    if mxb_core::account::ensure_token(&app).await.is_err() {
+        return 0;
+    }
+    let cfg = config::load_or_detect(&app).unwrap_or_default();
+    let dir = frostmod_manage::frostmod_dir(&app);
+    let version = app.package_info().version.to_string();
+    let exe = std::path::PathBuf::from(cfg.install_dir()).join(cfg.game().exe);
+    let build = paintsync::sha256_file(&exe).unwrap_or_default();
+    crashreports::flush_now(&version, &cfg, &dir, &build).await
 }
 
 /// Where `tauri_plugin_log`'s `LogDir` target writes. Empty when the path can't be
@@ -3315,6 +3354,18 @@ fn launch_game(app: tauri::AppHandle) -> Result<gameproc::LaunchOutcome, String>
         sync_on_game_started(&app, &cfg);
     }
     Ok(outcome)
+}
+
+/// Play again after a launch that died, with the mods [`launchguard`] named set aside the
+/// way Manage parks them, so they can be turned back on from there.
+#[tauri::command]
+fn start_without(app: tauri::AppHandle, rels: Vec<String>) -> Result<gameproc::LaunchOutcome, String> {
+    let cfg = config::load_or_detect(&app).unwrap_or_default();
+    let moved = modstate::set_many(&cfg, &rels, false);
+    if let Some((rel, why)) = moved.failed.first() {
+        return Err(format!("couldn't set {rel} aside: {why}"));
+    }
+    launch_game(app)
 }
 
 
@@ -6924,6 +6975,41 @@ fn set_aussiemode(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     frostmod_manage::set_aussiemode(&app, enabled).map_err(|e| format!("{e:#}"))
 }
 
+/// The app's pet switch, passed on to FrostMod (`pet=` in `frostmod_radar.cfg`), so Pip rides
+/// along in game too. `first` is the app's start: it only fills in a missing key.
+#[tauri::command]
+fn set_game_pet(app: tauri::AppHandle, on: bool, first: bool) -> Result<(), String> {
+    frostmod_manage::set_game_pet(&app, on, first).map_err(|e| format!("{e:#}"))
+}
+
+/// Where Pip stands in game (Settings > Appearance > Pip shows it, F8 > P in game moves it).
+#[tauri::command]
+fn get_game_pet_spot(app: tauri::AppHandle) -> frostmod_manage::PetSpot {
+    frostmod_manage::game_pet_spot(&app)
+}
+
+/// A spot picked in Settings > Appearance > Pip, passed on to FrostMod.
+#[tauri::command]
+fn set_game_pet_spot(app: tauri::AppHandle, corner: i32, x: f32, y: f32) -> Result<(), String> {
+    frostmod_manage::set_game_pet_spot(&app, frostmod_manage::PetSpot { corner, x, y })
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Pip's look (Settings > Appearance > Pip), passed on to FrostMod so the in-game Pip matches.
+#[tauri::command]
+fn set_game_pet_look(
+    app: tauri::AppHandle,
+    color: u8,
+    hat: u8,
+    size: u8,
+    name: String,
+    show_name: bool,
+    bike: Option<u8>,
+) -> Result<(), String> {
+    let look = frostmod_manage::PetLook { color, hat, size, name, show_name, bike: bike.unwrap_or(0) };
+    frostmod_manage::set_game_pet_look(&app, &look).map_err(|e| format!("{e:#}"))
+}
+
 /// Write or remove `nantrap=1` in `frostmod_radar.cfg`. Off by default; FrostMod reads it
 /// at game start.
 #[tauri::command]
@@ -7232,9 +7318,19 @@ fn set_beta_updates(app: tauri::AppHandle, enabled: bool) -> Result<(), String> 
 
 /// Install updates without asking. Read on each check, so nothing to restart.
 #[tauri::command]
-fn set_auto_updates(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+fn set_auto_install_updates(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let mut cfg = config::load(&app).unwrap_or_default();
-    cfg.auto_updates = enabled;
+    cfg.auto_install_updates = enabled;
+    config::save(&app, &cfg).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn set_send_diagnostics(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    if enabled {
+        mxb_core::account::ensure_token(&app).await?;
+    }
+    let mut cfg = config::load(&app).unwrap_or_default();
+    cfg.send_diagnostics = enabled;
     config::save(&app, &cfg).map_err(|e| format!("{e:#}"))
 }
 
@@ -8820,7 +8916,32 @@ fn prepare_webview_env(safe_mode: bool) {
             std::env::set_var(key, value);
         }
     }
+    // An extension that draws on parts in the game (`display.write`) runs in a background
+    // frame. Behind the game or in the tray, WebView2 would otherwise slow its timers to once
+    // a second and pause its video, and the part in the game would freeze. Only then, so the
+    // app costs nothing extra in the background for everyone else.
+    if cfg!(windows) && mxb_core::extensions::wants_displays_at_startup() {
+        const KEY: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+        let mut args = std::env::var(KEY).unwrap_or_default();
+        for flag in DISPLAY_FLAGS {
+            if !args.split_whitespace().any(|a| a == *flag) {
+                if !args.is_empty() {
+                    args.push(' ');
+                }
+                args.push_str(flag);
+            }
+        }
+        std::env::set_var(KEY, args);
+    }
 }
+
+/// WebView2 flags that keep a hidden or covered window's frames running at full speed.
+const DISPLAY_FLAGS: &[&str] = &[
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-background-media-suspend",
+];
 
 /// Ordinary defaults: whatever [`webview_env_defaults`] settles on for the session.
 const TIER_DEFAULT: u8 = 0;
@@ -9016,6 +9137,12 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `MXB App --cleanup-game`: the uninstaller taking our plugins back out of the game.
+    // Before the single-instance guard too: it must never show or start the app.
+    if let Some(code) = game_cleanup::cli() {
+        std::process::exit(code);
+    }
+
     begin_graphics_attempt();
 
     let builder = tauri::Builder::default();
@@ -9124,6 +9251,9 @@ fn main() {
             // Before anything can seal or unseal a key, which loads `mxbsecure.dll` into this
             // process: an older install's DLL left beside the exe killed the app on start.
             secure_launch::purge_stale_dlls(app.handle());
+            // The Game SDK: FrostMod's live feed for extensions, the opt-in local endpoint and
+            // MCP. Reads only; the endpoint stays closed until turned on in Settings.
+            gamesdk::manage(app.handle());
 
             // Before anything else, and before a window exists to flash: if a previous run was
             // told this installation is blocked, refuse now — instantly, and without needing the
@@ -9237,8 +9367,12 @@ fn main() {
                 // Windows and Linux bind the scheme at runtime rather than at install, so a
                 // build run from a folder — or a dev build — still answers `mxb://`. macOS
                 // takes it from the bundle's Info.plist and has no runtime equivalent.
+                // A dev profile (`MXB_DEV_PROFILE_ROOT`, debug builds only) is a test run beside
+                // a real install: it must not take `mxb://` away from the app the player uses.
                 #[cfg(any(windows, target_os = "linux"))]
-                if let Err(e) = app.deep_link().register_all() {
+                if mxb_core::config::dev_profile_root().is_some() {
+                    log::info!("[deep-link] dev profile: leaving the mxb:// scheme to the installed app");
+                } else if let Err(e) = app.deep_link().register_all() {
                     // Not fatal: everything except the link still works, and on a locked-down
                     // machine this is the one part that can legitimately be refused.
                     log::warn!("[deep-link] couldn't register the mxb:// scheme: {e}");
@@ -9298,7 +9432,10 @@ fn main() {
                 }
                 watch_game_folders(handle);
                 let manager = handle.autolaunch();
-                let stale = cfg.autostart_binding_rev < config::AUTOSTART_BINDING_REV;
+                // A dev profile shares the product name, and so the login item, with the
+                // installed app: reconciling it here would rewrite the player's startup entry.
+                let dev_profile = mxb_core::config::dev_profile_root().is_some();
+                let stale = !dev_profile && cfg.autostart_binding_rev < config::AUTOSTART_BINDING_REV;
                 // Every call below is keyed on the *current* product name, so none of them
                 // can see the entry the rename orphaned. Clear it before they run — but read
                 // its veto first: a player who switched the app off in Task Manager did so
@@ -9314,12 +9451,18 @@ fn main() {
                     false
                 };
                 let mut cfg_dirty = false;
-                match autostart_action(
-                    cfg.launch_at_startup,
-                    manager.is_enabled().unwrap_or(false),
-                    startup_vetoed(&handle.package_info().name) || legacy_vetoed,
-                    stale,
-                ) {
+                let action = if dev_profile {
+                    log::info!("dev profile: leaving the login item to the installed app");
+                    Autostart::Leave
+                } else {
+                    autostart_action(
+                        cfg.launch_at_startup,
+                        manager.is_enabled().unwrap_or(false),
+                        startup_vetoed(&handle.package_info().name) || legacy_vetoed,
+                        stale,
+                    )
+                };
+                match action {
                     Autostart::Enable => {
                         let _ = manager.enable();
                     }
@@ -9546,6 +9689,21 @@ fn main() {
             mxb_core::extensions::ext_read_asset,
             mxb_core::extensions::ext_check_updates,
             mxb_core::extensions::ext_coach_sessions,
+            gamesdk::gamesdk_status,
+            gamesdk::gamesdk_set_enabled,
+            gamesdk::gamesdk_rotate_token,
+            gamesdk::gamesdk_snapshot,
+            gamesdk::gamesdk_track,
+            gamesdk::display_frame,
+            gamesdk::display_presses,
+            gamesdk::display_input,
+            display_page::display_page_frame,
+            display_page::display_page_close,
+            display_page::display_page_go,
+            display_page::display_page_back,
+            display_page::display_page_url,
+            display_page::display_page_input,
+            gamesdk::gamesdk_watch,
             mxb_core::extmcp::ext_mcp_reply,
             mxb_core::extmcp::ext_mcp_status,
             mxb_core::extmcp::ext_set_mcp_enabled,
@@ -9609,7 +9767,6 @@ fn main() {
             mxb_core::viewer::texture_bytes,
             mxb_core::viewer::watch_paint_files,
             mxb_core::viewer::watch_viewer_source,
-            mxb_core::viewer::unpack_pkz,
             content_secure_available,
             set_mxbsecure_enabled,
             mxbsecure_unlock,
@@ -9671,22 +9828,14 @@ fn main() {
             storage::storage_leftovers,
             storage::storage_trash_archives,
             storage::storage_remove_mods,
-            modupload::mod_upload_inspect,
-            modupload::mod_upload_start,
-            modupload::mod_upload_jobs,
-            modupload::mod_upload_pause,
-            modupload::mod_upload_resume,
-            modupload::mod_upload_cancel,
-            modupload::mod_upload_dismiss,
-            modupload::my_mods,
-            modupload::mod_edit,
-            modupload::mod_details,
-            modupload::mod_delete,
-            modupload::mod_set_thumb,
             log_client,
             logs_info,
             share_logs,
             crash_dumps_waiting,
+            pending_crash_reports,
+            send_crash_reports_now,
+            trainer_repair_status,
+            trainer_repair_now,
             protection_report,
             frostserver_local_status,
             frostserver_local_install,
@@ -9747,6 +9896,12 @@ fn main() {
             set_auto_run_frostmod,
             set_queue_restart_game,
             friends::friends_list,
+            friends::friends_enable,
+            friends::friends_profile,
+            friends::friends_my_profile,
+            friends::friends_sync_paints,
+            friends::friends_local_models,
+            friends::friends_paint_thumb,
             friends::friends_search,
             friends::friends_request,
             friends::friends_respond,
@@ -9760,6 +9915,10 @@ fn main() {
             set_texcompress,
             nantrap_state,
             set_nantrap,
+            set_game_pet,
+            set_game_pet_look,
+            get_game_pet_spot,
+            set_game_pet_spot,
             aussiemode_state,
             set_aussiemode,
             set_instant_refresh,
@@ -9793,7 +9952,8 @@ fn main() {
             voice_test_output,
             set_watch_mods_reload,
             set_beta_updates,
-            set_auto_updates,
+            set_auto_install_updates,
+            set_send_diagnostics,
             firstpaint::park_for_update,
             update_channel::check_beta_update,
             frostmod_reload,
@@ -9810,6 +9970,7 @@ fn main() {
             frostmod_start,
             frostmod_stop,
             launch_game,
+            start_without,
             join_server,
             join_listed_server,
             close_and_join,

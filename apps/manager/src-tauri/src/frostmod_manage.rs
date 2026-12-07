@@ -189,6 +189,29 @@ fn set_key_at(path: &Path, key: &str, enabled: bool) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
+mod pet_cfg_tests {
+    use super::{pet_cfg, pet_value};
+
+    #[test]
+    fn first_start_only_fills_a_missing_key() {
+        assert_eq!(pet_cfg("uiscale=100\n", true, true).as_deref(), Some("uiscale=100\npet=1\n"));
+        assert_eq!(pet_cfg("pet=0\n", true, true), None, "hidden in game stays hidden");
+        assert_eq!(pet_cfg("pet=2\n", true, true), None, "a corner picked in game stays");
+        assert_eq!(pet_cfg("", false, true), None, "off writes no file");
+    }
+
+    #[test]
+    fn the_switch_turns_it_on_and_off() {
+        assert_eq!(pet_cfg("pet=0\n", true, false).as_deref(), Some("pet=1\n"));
+        assert_eq!(pet_cfg("pet=3\n", true, false), None, "already on: the corner is kept");
+        assert_eq!(pet_cfg("a=1\npet=2\npetbike=1\n", false, false).as_deref(), Some("a=1\npet=0\n"));
+        assert_eq!(pet_cfg("a=1\npet=0\n", false, false), None, "already off");
+        assert_eq!(pet_value("pet=2\r\n"), Some(2));
+        assert_eq!(pet_value("petx=2\n"), None);
+    }
+}
+
+#[cfg(test)]
 fn texcompress_on(text: &str) -> bool {
     key_on(text, TEXCOMPRESS_KEY)
 }
@@ -275,6 +298,292 @@ pub fn aussiemode_state(app: &AppHandle) -> AussieMode {
 /// Write or remove `aussiemode=1`; every other line in the file is kept as it was.
 pub fn set_aussiemode(app: &AppHandle, enabled: bool) -> std::io::Result<()> {
     set_key_at(&radar_cfg_path(app), AUSSIEMODE_KEY, enabled)
+}
+
+/// `pet=` in `frostmod_radar.cfg`: Pip riding along in game. 0 or absent is off, 1..3 the
+/// corner it sits in, 4 a spot of its own at `petx=` / `pety=` (fractions of the screen).
+/// FrostMod's F8 > P moves it and writes the spot back here; Settings > Pip picks one too.
+const PET_KEY: &str = "pet";
+
+/// The last `pet=` value in this cfg text, if there is one.
+fn pet_value(text: &str) -> Option<i32> {
+    text.lines()
+        .filter(|l| is_key_line(l, PET_KEY))
+        .last()
+        .and_then(|l| l.split_once('='))
+        .and_then(|(_, v)| v.trim().parse().ok())
+}
+
+/// What the cfg should say for the app's pet switch, or `None` to leave it as it is. `first`
+/// is the app's own start: it only fills in a missing key, so a corner or an "off" picked in
+/// game with F8 > P is never undone by opening the app.
+fn pet_cfg(text: &str, on: bool, first: bool) -> Option<String> {
+    let now = pet_value(text);
+    if first && now.is_some() {
+        return None;
+    }
+    match (on, now) {
+        (true, Some(1..=4)) => None,
+        (true, _) => Some(with_key(text, PET_KEY, true)),
+        (false, _) if text.is_empty() => None,
+        // Off is pet=0 with no petbike=: FrostMod before 0.61.1 drew Pip on the bike from
+        // petbike= alone. The look puts petbike= back when the switch comes on again.
+        (false, _) => {
+            let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            let mut out = with_key(&with_key(text, PET_KEY, false), "petbike", false);
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(eol);
+            }
+            out.push_str(&format!("pet=0{eol}"));
+            (out != text).then_some(out)
+        }
+    }
+}
+
+/// The app's pet switch, passed on to FrostMod. Read when the game starts.
+pub fn set_game_pet(app: &AppHandle, on: bool, first: bool) -> std::io::Result<()> {
+    let path = radar_cfg_path(app);
+    let old = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    match pet_cfg(&old, on, first) {
+        Some(new) if new != old => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, new)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Pip's look, picked in Settings > Appearance > Pip, as FrostMod numbers it (petride.h there):
+/// `petcolor=` 0..7 (0 the stock yellow), `pethat=` 0..4 (0 nothing), `petsize=` 0..2 (1
+/// medium), `petname=` up to 16 characters, `petnameshow=1` to draw the name under Pip in game.
+/// Stock values are left out of the file, like FrostMod's own save does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PetLook {
+    pub color: u8,
+    pub hat: u8,
+    pub size: u8,
+    pub name: String,
+    pub show_name: bool,
+    /// Where Pip rides: 0 a corner of the screen, 1 the bars, 2 the front fender, 3 the rear
+    /// fender (in 3D on the bike, FrostMod 0.58.0+).
+    pub bike: u8,
+}
+
+const PET_LOOK_KEYS: [&str; 6] = ["petcolor", "pethat", "petsize", "petname", "petnameshow", "petbike"];
+const PET_NAME_MAX: usize = 16;
+
+/// The cfg text with Pip's look written in: old look lines dropped, every other line kept as
+/// it was, then the non-stock values appended.
+fn pet_look_cfg(text: &str, look: &PetLook) -> String {
+    let mut out: String = text
+        .split_inclusive('\n')
+        .filter(|l| !PET_LOOK_KEYS.iter().any(|k| is_key_line(l, k)))
+        .collect();
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let name: String = look
+        .name
+        .chars()
+        .filter(|c| !c.is_control() && *c != '=')
+        .take(PET_NAME_MAX)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let mut lines = Vec::new();
+    if look.color > 0 && look.color < 8 {
+        lines.push(format!("petcolor={}", look.color));
+    }
+    if look.hat > 0 && look.hat < 5 {
+        lines.push(format!("pethat={}", look.hat));
+    }
+    if look.size != 1 && look.size < 3 {
+        lines.push(format!("petsize={}", look.size));
+    }
+    if look.bike > 0 && look.bike < 4 && matches!(pet_value(text), Some(1..=4)) {
+        lines.push(format!("petbike={}", look.bike));
+    }
+    if !name.is_empty() {
+        lines.push(format!("petname={name}"));
+        if look.show_name {
+            lines.push("petnameshow=1".to_string());
+        }
+    }
+    if !lines.is_empty() && !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(eol);
+    }
+    for l in lines {
+        out.push_str(&l);
+        out.push_str(eol);
+    }
+    out
+}
+
+/// Where Pip stands in game: `corner` 0 off, 1 bottom right, 2 bottom left, 3 top right,
+/// 4 at `x` / `y` (its middle and its feet, as fractions of the screen).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetSpot {
+    pub corner: i32,
+    pub x: f32,
+    pub y: f32,
+}
+
+const PET_SPOT_KEYS: [&str; 2] = ["petx", "pety"];
+
+fn key_f32(text: &str, key: &str) -> Option<f32> {
+    text.lines()
+        .filter(|l| is_key_line(l, key))
+        .last()
+        .and_then(|l| l.split_once('='))
+        .and_then(|(_, v)| v.trim().parse::<f32>().ok())
+        .filter(|f| f.is_finite())
+        .map(|f| f.clamp(0.0, 1.0))
+}
+
+/// The spot in this cfg text; FrostMod's own defaults where a key is missing.
+fn pet_spot(text: &str) -> PetSpot {
+    let corner = pet_value(text).filter(|v| (0..=4).contains(v)).unwrap_or(0);
+    PetSpot {
+        corner,
+        x: key_f32(text, "petx").unwrap_or(0.5),
+        y: key_f32(text, "pety").unwrap_or(0.9),
+    }
+}
+
+/// The cfg text with this spot written in (`pet=`, and `petx=` / `pety=` for a spot of its
+/// own); every other line kept as it was.
+fn pet_spot_cfg(text: &str, spot: PetSpot) -> String {
+    let corner = if (0..=4).contains(&spot.corner) { spot.corner } else { 1 };
+    let mut out: String = text
+        .split_inclusive('\n')
+        .filter(|l| !is_key_line(l, PET_KEY) && !PET_SPOT_KEYS.iter().any(|k| is_key_line(l, k)))
+        .collect();
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(eol);
+    }
+    out.push_str(&format!("pet={corner}{eol}"));
+    if corner == 4 {
+        let (x, y) = (spot.x.clamp(0.0, 1.0), spot.y.clamp(0.0, 1.0));
+        out.push_str(&format!("petx={x:.4}{eol}pety={y:.4}{eol}"));
+    }
+    out
+}
+
+/// Where Pip stands in game now (the app's picker shows it, a spot moved with F8 > P included).
+pub fn game_pet_spot(app: &AppHandle) -> PetSpot {
+    pet_spot(&std::fs::read_to_string(radar_cfg_path(app)).unwrap_or_default())
+}
+
+/// Settings > Pip picked a spot: passed on to FrostMod, read when the game starts.
+pub fn set_game_pet_spot(app: &AppHandle, spot: PetSpot) -> std::io::Result<()> {
+    let path = radar_cfg_path(app);
+    let old = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let new = pet_spot_cfg(&old, spot);
+    if new == old {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, new)
+}
+
+#[cfg(test)]
+mod pet_spot_tests {
+    use super::{pet_cfg, pet_spot, pet_spot_cfg, PetSpot};
+
+    #[test]
+    fn spot_reads_and_writes() {
+        let s = pet_spot("uiscale=100\npet=4\npetx=0.25\npety=1.5\n");
+        assert_eq!(s, PetSpot { corner: 4, x: 0.25, y: 1.0 });
+        assert_eq!(pet_spot(""), PetSpot { corner: 0, x: 0.5, y: 0.9 });
+        assert_eq!(pet_spot("pet=9\n").corner, 0, "an unknown value is off");
+        let out = pet_spot_cfg("a=1\r\npet=4\r\npetx=0.1\r\npety=0.2\r\n", PetSpot { corner: 4, x: 0.5, y: 0.865 });
+        assert_eq!(out, "a=1\r\npet=4\r\npetx=0.5000\r\npety=0.8650\r\n");
+        assert_eq!(pet_spot_cfg("pet=4\npetx=0.1\npety=0.2\n", PetSpot { corner: 2, x: 0.0, y: 0.0 }), "pet=2\n");
+    }
+
+    #[test]
+    fn the_switch_keeps_a_spot_of_its_own() {
+        assert_eq!(pet_cfg("pet=4\npetx=0.5\n", true, false), None);
+    }
+}
+
+/// Pip's look, passed on to FrostMod. Read when the game starts.
+pub fn set_game_pet_look(app: &AppHandle, look: &PetLook) -> std::io::Result<()> {
+    set_game_pet_look_at(&radar_cfg_path(app), look)
+}
+
+fn set_game_pet_look_at(path: &Path, look: &PetLook) -> std::io::Result<()> {
+    let old = match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let new = pet_look_cfg(old.as_deref().unwrap_or(""), look);
+    match old {
+        // The stock look must not create a file.
+        None if new.is_empty() => Ok(()),
+        Some(o) if o == new => Ok(()),
+        _ => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(path, new)
+        }
+    }
+}
+
+#[cfg(test)]
+mod pet_look_tests {
+    use super::{pet_look_cfg, PetLook};
+
+    fn look(color: u8, hat: u8, size: u8, name: &str, show_name: bool) -> PetLook {
+        PetLook { color, hat, size, name: name.into(), show_name, bike: 0 }
+    }
+
+    #[test]
+    fn on_the_bike() {
+        let l = PetLook { bike: 3, ..look(0, 0, 1, "", false) };
+        assert_eq!(pet_look_cfg("pet=1\npetbike=1\n", &l), "pet=1\npetbike=3\n");
+        let off = PetLook { bike: 0, ..look(0, 0, 1, "", false) };
+        assert_eq!(pet_look_cfg("pet=1\npetbike=2\n", &off), "pet=1\n", "back to the screen");
+        assert_eq!(pet_look_cfg("", &PetLook { bike: 9, ..look(0, 0, 1, "", false) }), "", "out of range");
+        assert_eq!(pet_look_cfg("pet=0\n", &l), "pet=0\n", "Pip off: not on the bike either");
+    }
+
+    #[test]
+    fn stock_look_writes_nothing() {
+        assert_eq!(pet_look_cfg("", &look(0, 0, 1, "", false)), "");
+        assert_eq!(pet_look_cfg("pet=1\n", &look(0, 0, 1, "  ", true)), "pet=1\n");
+    }
+
+    #[test]
+    fn look_replaces_old_lines_and_keeps_the_rest() {
+        let old = "uiscale=100\r\npetcolor=2\r\npet=1\r\npetname=Old\r\n";
+        assert_eq!(
+            pet_look_cfg(old, &look(5, 3, 2, "Cluck", true)),
+            "uiscale=100\r\npet=1\r\npetcolor=5\r\npethat=3\r\npetsize=2\r\npetname=Cluck\r\npetnameshow=1\r\n"
+        );
+        assert_eq!(pet_look_cfg("pet=1\npethat=4\n", &look(0, 0, 1, "", false)), "pet=1\n");
+    }
+
+    #[test]
+    fn name_is_one_short_line() {
+        let out = pet_look_cfg("", &look(0, 0, 0, "A=b\nc very long name here!!", false));
+        assert_eq!(out, "petsize=0\npetname=Abc very long na\n");
+        assert_eq!(pet_look_cfg("", &look(9, 9, 9, "", true)), "", "out of range is stock");
+    }
 }
 
 /// FrostMod's server-browser filter file (its stock default hides Kaizo).
@@ -869,6 +1178,8 @@ fn remove_game_plugin(game_dir: &Path) -> PluginCopy {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log::warn!("[frostmod] couldn't remove frostmod.dir: {e}"),
     }
+    // The font FrostMod 0.54+ writes beside itself at DrawInit for its on-track text.
+    let _ = std::fs::remove_dir_all(game_dir.join("plugins").join("frostmod_data"));
     PluginCopy::Absent
 }
 
@@ -1227,6 +1538,7 @@ pub fn sync_plugin(app: &AppHandle, cfg: &crate::config::AppConfig) -> PluginSyn
     let sync = sync_plugin_files(&dir, &game_dir, pointer.as_deref(), game_running);
     if matches!(sync.game_plugin, PluginCopy::Current | PluginCopy::Refreshed) {
         record_place(&dir, &game_dir);
+        crate::plugin_manifest::record_dir(&game_dir.join("plugins"));
     }
     let _ = remove_strays(&dir, Some(&game_dir), pointer.as_deref(), &[]);
     sync

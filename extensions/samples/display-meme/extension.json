@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.display-meme",
+  "name": "Display: Meme",
+  "version": "1.0.0",
+  "author": "Frost",
+  "description": "An animated GIF (or any picture) on frost_custom3 parts of your bike or gear model in the game. Swap meme.gif for your own.",
+  "homepage": "https://github.com/Frostn1/mxb-sdk/tree/main/extensions/samples/display-meme",
+  "permissions": ["display.write"],
+  "categories": ["game"],
+  "tags": ["display", "gif", "fun"],
+  "contributes": { "main": "main.html" }
+}

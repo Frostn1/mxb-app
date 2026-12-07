@@ -34,7 +34,7 @@
 //! half hour, and [`note_refusal`] re-asks at once when any control-plane call comes back 403
 //! with `code: "blocked"`, so a ban lands on a running app rather than on its next start.
 //!
-//! Living in `mxb-core` is the point: the gate, the account it needs (`account::ensure_token`)
+//! Living in `mxb-core` is the point: the gate, the existing account it checks
 //! and the Steam-link round trip all sit here once, so a new app in the lineup is secured by
 //! calling three functions rather than by copying the machinery and letting it drift.
 
@@ -490,10 +490,10 @@ struct Answer {
 /// for this account, or fetched for a token the config no longer holds.
 async fn ask(app: &AppHandle) -> Option<Answer> {
     remember(app);
-    let token = match account::ensure_token(app).await {
-        Ok(t) => t,
-        Err(e) => {
-            log::info!("[gate] no verdict this run ({e})");
+    let token = match account::existing_token(app) {
+        Some(t) => t,
+        None => {
+            log::info!("[gate] no account yet; skipped");
             return None;
         }
     };

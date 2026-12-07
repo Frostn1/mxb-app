@@ -81,6 +81,9 @@ fn main() {
         println!("cargo::rustc-cfg=sidecar");
     }
     println!("cargo::rerun-if-changed=src/sidecar.rs");
+    // The directory too: a missing file has no mtime, so with a target dir shared between
+    // worktrees a build without the module could reuse a decision made in one that has it.
+    println!("cargo::rerun-if-changed=src");
 
     // Publish the decision to dependent crates. `apps/manager` still holds `sidecar_lock`,
     // which is gated on the same cfg and calls into `mxb_core::sidecar` — and its own build

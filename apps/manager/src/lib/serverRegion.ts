@@ -17,6 +17,15 @@ export type RegionKey =
   | "asia"
   | "other";
 
+/**
+ * The region the list is narrowed to. The dropdown only shows while the list spans more than
+ * one region, so a pick the list no longer offers can't be switched off: it would hold the
+ * list on one region, or on none, with a "Filters 1" badge and nothing in the menu to clear.
+ */
+export function activeRegion(region: RegionKey | "all", present: readonly RegionKey[]): RegionKey | "all" {
+  return present.length > 1 && present.includes(region as RegionKey) ? region : "all";
+}
+
 export const REGION_LABEL_KEY: Record<RegionKey, TKey> = {
   "na-east": "serverBrowser.region.naEast",
   "na-west": "serverBrowser.region.naWest",

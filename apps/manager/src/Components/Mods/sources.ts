@@ -24,6 +24,16 @@ export type ModSource = "all" | "mods" | "hub" | "shop";
  *  from a build (no credential — see `shopCatalogAvailable`). */
 export type StoreId = "hub" | "shop";
 
+/**
+ * The source after a category pick. The categories listed for the merged source are
+ * mxb-mods ids, so a narrow one names mxb-mods as well. Picking the "All" category is the
+ * way back out of a narrow one and must leave the merged source alone: it used to switch to
+ * mxb-mods too, so no click cleared every filter.
+ */
+export function sourceAfterCategory(source: ModSource, id: number, allId: number): ModSource {
+  return source === "all" && id !== allId ? "mods" : source;
+}
+
 export const SOURCE_LABELS: Record<ModSource, TKey> = {
   all: "mods.sourceAll",
   mods: "mods.sourceMods",

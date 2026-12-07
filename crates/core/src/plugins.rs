@@ -66,7 +66,25 @@ pub struct License {
 /// in the error text because "your clock is wrong" and "that signature is not ours" send a
 /// person to very different places.
 pub fn verify_license(token: &str) -> Result<License> {
-    verify_with(token, LICENSE_PUBLIC_KEY)
+    verify_with(token, &license_public_key())
+}
+
+/// Debug-only: the public key a `wrangler dev` control plane signs with, so the whole
+/// install loop can run against a local D1/R2 and a test key pair. Same rule as
+/// [`crate::names::control_plane`]: `cfg!(debug_assertions)` keeps it out of every build
+/// anyone is handed, where only [`LICENSE_PUBLIC_KEY`] is ever trusted.
+pub const LICENSE_KEY_ENV: &str = "MXB_LICENSE_PUBLIC_KEY";
+
+fn license_public_key() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(k) = std::env::var(LICENSE_KEY_ENV) {
+            let k = k.trim();
+            if !k.is_empty() {
+                return k.to_string();
+            }
+        }
+    }
+    LICENSE_PUBLIC_KEY.to_string()
 }
 
 /// The same check against a named key. Split out so a test can pin the wire format against
@@ -783,13 +801,16 @@ mod tests {
 // the app's side: talking to the control plane, and putting bundles on disk
 // ---------------------------------------------------------------------------
 
-/// Where installed plugins live. Under app-local data with the rest of the app's state, so
-/// an uninstall of MXB App takes them with it.
+/// Where installed plugins live. Under the shared data root ([`crate::config::data_dir`]),
+/// so an uninstall of MXB App takes them with it.
+///
+/// Shared, not `app_local_data_dir()`: MXB App installs a plugin and the Studio runs its
+/// panels, and the per-identifier folder gave each binary its own `plugins` folder. The
+/// Studio looked in `com.frost.froststudio\plugins`, found nothing, and never mounted MXB
+/// Replay. For MXB App the path is the same as before, because the shared root is named
+/// after its identifier.
 pub fn plugins_dir(app: &tauri::AppHandle) -> Result<PathBuf> {
-    use tauri::Manager;
-    let dir = app
-        .path()
-        .app_local_data_dir()
+    let dir = crate::config::data_dir(app)
         .context("no app data directory")?
         .join("plugins");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -1223,14 +1244,23 @@ pub fn plugin_delete_file(app: tauri::AppHandle, id: String, path: String) -> Re
     }
 }
 
-/// Copy a plugin's `payload/` into the game, which for a PiBoSo title means its plugins
-/// folder. This is how a paid *mod* — as opposed to a paid panel — gets installed.
+/// Copy a plugin's `payload/` into the game, which for a PiBoSo title means the `plugins`
+/// folder next to its executable. This is how a paid *mod* — as opposed to a paid panel —
+/// gets installed.
+///
+/// The install folder, not the user folder: PiBoSo's loader only reads `<game>\plugins`
+/// (the same folder FrostMod installs into). Copying to `Documents\PiBoSo\MX Bikes\plugins`
+/// reported success and the game never loaded the mod.
 #[tauri::command]
 pub fn plugin_install_payload(app: tauri::AppHandle, id: String) -> Result<Vec<String>, String> {
     licensed(&app, &id)?;
     let src = payload_dir(&app, &id).ok_or_else(|| "That plugin has nothing to install.".to_string())?;
-    let root = sandbox_root(&app).map_err(|e| e.to_string())?;
-    let dest = root.join("plugins");
+    let cfg = crate::config::load_or_detect(&app).unwrap_or_default();
+    let game = cfg.install_dir();
+    if game.trim().is_empty() {
+        return Err("MX Bikes' install folder isn't known yet. Set it in MXB App under Settings > Game folder.".into());
+    }
+    let dest = PathBuf::from(game).join("plugins");
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
 
     let mut copied = Vec::new();

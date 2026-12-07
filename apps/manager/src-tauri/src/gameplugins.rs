@@ -1439,7 +1439,7 @@ pub fn race_restore(app: &AppHandle) -> anyhow::Result<()> {
     let _ = fs::remove_file(marker);
     Ok(())
 }
-const RACING_JOURNAL: &str = "gameplugins-racing.json";
+pub(crate) const RACING_JOURNAL: &str = "gameplugins-racing.json";
 /// Present while racing mode is on because a join turned it on (not the button).
 const RACING_BY_JOIN: &str = "gameplugins-racing-join.json";
 
