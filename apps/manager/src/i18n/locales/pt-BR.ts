@@ -2026,6 +2026,8 @@ export const ptBR: Translation = {
   "downloads.openModPage": "Abrir a página do mod",
   "downloads.forget": "Remover da lista",
   "downloads.rowActions": "Mais",
+  "downloads.password": "Senha do arquivo",
+  "downloads.install": "Instalar",
   "downloads.failedBadge_one": "{{count}} download falhou",
   "downloads.failedBadge_other": "{{count}} downloads falharam",
 

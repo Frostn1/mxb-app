@@ -40,13 +40,6 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 const ENDPOINT_FILE: &str = "mcp-endpoint.json";
 const MAX_LINE: usize = 4 * 1024 * 1024;
 
-fn data_dir() -> Option<PathBuf> {
-    // Same folder as `config::data_dir`, which needs an AppHandle the bridge doesn't have.
-    if let Some(root) = crate::config::dev_profile_root() {
-        return Some(root.join("data"));
-    }
-    Some(dirs_next::data_local_dir()?.join(crate::config::DATA_ID))
-}
 
 // ---------------------------------------------------------------------------------------
 // The bridge: `MXB App --mcp`.
@@ -65,7 +58,7 @@ pub fn bridge_cli() -> Option<i32> {
 
 fn connect() -> Result<TcpStream, String> {
     let not_running = "MXB App isn't running. Start it, then open Extensions -> Build and turn on \"Let AI agents connect\".";
-    let path = data_dir().ok_or("no app data folder")?.join(ENDPOINT_FILE);
+    let path = crate::config::local_data_root().ok_or("no app data folder")?.join(ENDPOINT_FILE);
     let body = std::fs::read(&path).map_err(|_| not_running.to_string())?;
     let ep: Value = serde_json::from_slice(&body).map_err(|_| not_running.to_string())?;
     let port = ep.get("port").and_then(|p| p.as_u64()).ok_or(not_running)? as u16;
@@ -166,7 +159,7 @@ pub fn start(app: tauri::AppHandle) {
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    if let Some(dir) = data_dir() {
+    if let Some(dir) = crate::config::local_data_root() {
         let _ = std::fs::create_dir_all(&dir);
         let body = json!({ "port": port, "token": token, "pid": std::process::id() });
         if let Err(e) = std::fs::write(dir.join(ENDPOINT_FILE), body.to_string()) {

@@ -20,6 +20,7 @@
 //! ([`crate::trashbin::uninstall_mod`]) and an archive goes to the Recycle Bin only when the
 //! last leftover scan reported it — see [`check_archive_removal`].
 
+use crate::devdirs::AppDirs;
 use mxb_core::library::{self, LibraryEntry};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -733,7 +734,7 @@ fn forget_measure() {
 }
 
 fn hash_cache(app: &tauri::AppHandle) -> HashCache {
-    HashCache::load(app.path().app_local_data_dir().ok().map(|d| d.join("storage-hashes.json")))
+    HashCache::load(app.path().profile_local_data_dir().ok().map(|d| d.join("storage-hashes.json")))
 }
 
 /// Every installed mod, measured. One library scan per mods folder — the same scan the

@@ -2036,6 +2036,8 @@ export const fr: Translation = {
   "downloads.openModPage": "Ouvrir la page du mod",
   "downloads.forget": "Retirer de la liste",
   "downloads.rowActions": "Plus",
+  "downloads.password": "Mot de passe de l’archive",
+  "downloads.install": "Installer",
   "downloads.failedBadge_one": "{{count}} téléchargement échoué",
   "downloads.failedBadge_other": "{{count}} téléchargements échoués",
 

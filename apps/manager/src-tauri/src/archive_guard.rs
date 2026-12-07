@@ -244,8 +244,36 @@ impl Staging {
     }
 }
 
+/// Why an encrypted zip didn't unpack. The frontend reads the message's prefix to offer a
+/// password field on the failed download, so keep both prefixes as they are.
+#[derive(Debug, PartialEq)]
+pub(crate) enum ZipLocked {
+    NeedsPassword,
+    WrongPassword,
+}
+
+impl std::fmt::Display for ZipLocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ZipLocked::NeedsPassword => {
+                "Password needed: this archive is password-protected. Enter the password from the mod's page to install it."
+            }
+            ZipLocked::WrongPassword => {
+                "Wrong password: that password doesn't unlock this archive. Check it and try again."
+            }
+        })
+    }
+}
+
+impl std::error::Error for ZipLocked {}
+
 /// Unpack a zip from anything that reads like one. `label` names the archive in errors.
-pub(crate) fn extract_zip<R: Read + Seek>(reader: R, dest: &Path, label: &Path) -> Result<()> {
+pub(crate) fn extract_zip<R: Read + Seek>(
+    reader: R,
+    dest: &Path,
+    label: &Path,
+    password: Option<&str>,
+) -> Result<()> {
     let mut zip = zip::ZipArchive::new(reader)?;
     let mut planned = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
@@ -264,9 +292,28 @@ pub(crate) fn extract_zip<R: Read + Seek>(reader: R, dest: &Path, label: &Path) 
             staging.dir(&rel)?;
             continue;
         }
+        let options = zip::read::ZipReadOptions::new().password(password.map(str::as_bytes));
+        let mut entry = match zip.by_index_with_options(i, options) {
+            Err(zip::result::ZipError::UnsupportedArchive(
+                zip::result::ZipError::PASSWORD_REQUIRED,
+            )) => return Err(ZipLocked::NeedsPassword.into()),
+            Err(zip::result::ZipError::InvalidPassword) => {
+                return Err(ZipLocked::WrongPassword.into())
+            }
+            entry => entry?,
+        };
+        let encrypted = entry.encrypted();
         let mut out = staging.create_file(&rel)?;
-        let mut entry = zip.by_index(i)?;
-        std::io::copy(&mut entry, &mut out)?;
+        // The check before decrypting is one byte for ZipCrypto (1 in 256 wrong passwords pass
+        // it), and AES authenticates only at the end of an entry, so a wrong password can also
+        // surface here, as data that won't inflate or match its checksum.
+        std::io::copy(&mut entry, &mut out).map_err(|e| {
+            if encrypted && e.kind() == std::io::ErrorKind::InvalidData {
+                ZipLocked::WrongPassword.into()
+            } else {
+                anyhow::Error::from(e)
+            }
+        })?;
     }
     Ok(())
 }
@@ -489,7 +536,7 @@ mod tests {
         for (i, bad) in hostile_names(&tag).iter().enumerate() {
             let dest = base.join(format!("stage{i}")).join("staged");
             let bytes = zip_with(&[("ok/first.txt", b"fine"), (bad, b"nope")]);
-            let err = extract_zip(Cursor::new(bytes), &dest, Path::new("evil.zip"))
+            let err = extract_zip(Cursor::new(bytes), &dest, Path::new("evil.zip"), None)
                 .expect_err(&format!("{bad:?} must be rejected"));
             assert!(err.to_string().contains("rejected"), "{err:#}");
             assert!(files_under(&base).is_empty(), "{bad:?} wrote something");
@@ -509,11 +556,51 @@ mod tests {
         w.write_all(b"nope").unwrap();
         let bytes = w.finish().unwrap().into_inner();
 
-        let err = extract_zip(Cursor::new(bytes), &dest, Path::new("evil.zip")).unwrap_err();
+        let err = extract_zip(Cursor::new(bytes), &dest, Path::new("evil.zip"), None).unwrap_err();
         assert!(err.to_string().contains("links are not allowed"), "{err:#}");
         assert!(files_under(&base).is_empty());
         assert!(!base.join("outside").exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // Both made with 7-Zip (`-mm=Deflate -mem=ZipCrypto` / `-mem=AES256`), password `mxb26`,
+    // holding `Locked Track/track.txt`: "track data\n" 200 times.
+    const ZIPCRYPTO: &[u8] = include_bytes!("../tests/fixtures/encrypted-zipcrypto.zip");
+    const AES: &[u8] = include_bytes!("../tests/fixtures/encrypted-aes.zip");
+
+    fn locked(bytes: &[u8], name: &str, password: Option<&str>) -> Result<String> {
+        let base = tmp(name);
+        let dest = base.join("staged");
+        let out = extract_zip(Cursor::new(bytes), &dest, Path::new("locked.zip"), password)
+            .and_then(|()| Ok(std::fs::read_to_string(dest.join("Locked Track/track.txt"))?));
+        let _ = std::fs::remove_dir_all(&base);
+        out
+    }
+
+    #[test]
+    fn encrypted_zip_extracts_with_its_password() {
+        for (bytes, name) in [(ZIPCRYPTO, "zipcrypto-ok"), (AES, "aes-ok")] {
+            let text = locked(bytes, name, Some("mxb26")).unwrap();
+            assert_eq!(text, "track data\n".repeat(200), "{name}");
+        }
+    }
+
+    #[test]
+    fn encrypted_zip_without_a_password_asks_for_one() {
+        for (bytes, name) in [(ZIPCRYPTO, "zipcrypto-none"), (AES, "aes-none")] {
+            let err = locked(bytes, name, None).unwrap_err();
+            assert_eq!(err.downcast_ref(), Some(&ZipLocked::NeedsPassword), "{name}: {err:#}");
+            assert!(err.to_string().starts_with("Password needed:"));
+        }
+    }
+
+    #[test]
+    fn encrypted_zip_with_the_wrong_password_says_so() {
+        for (bytes, name) in [(ZIPCRYPTO, "zipcrypto-bad"), (AES, "aes-bad")] {
+            let err = locked(bytes, name, Some("not-it")).unwrap_err();
+            assert_eq!(err.downcast_ref(), Some(&ZipLocked::WrongPassword), "{name}: {err:#}");
+            assert!(err.to_string().starts_with("Wrong password:"));
+        }
     }
 
     #[test]
@@ -525,7 +612,7 @@ mod tests {
             ("Track\\paints\\a.pnt", b"PNT"),
             ("readme.txt", b"hi"),
         ]);
-        extract_zip(Cursor::new(bytes), &dest, Path::new("ok.zip")).unwrap();
+        extract_zip(Cursor::new(bytes), &dest, Path::new("ok.zip"), None).unwrap();
         assert_eq!(std::fs::read(dest.join("Track/track.pkz")).unwrap(), b"PKZ");
         assert_eq!(std::fs::read(dest.join("Track/paints/a.pnt")).unwrap(), b"PNT");
         assert_eq!(std::fs::read(dest.join("readme.txt")).unwrap(), b"hi");

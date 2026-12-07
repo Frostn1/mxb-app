@@ -15,6 +15,7 @@
 //! "the host is gone" look identical for the first few minutes and only one of them is worth
 //! forgetting.
 
+use crate::devdirs::AppDirs;
 use crate::WorldServer;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -95,7 +96,7 @@ fn path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     Ok(app
         .path()
-        .app_data_dir()
+        .profile_data_dir()
         .map_err(|e| format!("no data directory: {e}"))?
         .join("servers.json"))
 }

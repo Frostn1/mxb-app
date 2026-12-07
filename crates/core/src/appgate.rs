@@ -48,6 +48,7 @@ use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use crate::config::AppDirs;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
@@ -201,7 +202,7 @@ pub async fn replay_verdict(app: AppHandle) {
 /// blocked; being a plain file anybody can delete is why it is no longer the only signal. `None`
 /// only if there is no data dir to write into.
 fn marker_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_local_data_dir().ok().map(|d| d.join("gate.lock"))
+    app.path().profile_local_data_dir().ok().map(|d| d.join("gate.lock"))
 }
 
 /// The message a marker holds, or `None` when this install is not marked blocked. An empty or

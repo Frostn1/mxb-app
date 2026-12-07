@@ -2338,7 +2338,7 @@ pub async fn game_plugin_install(app: AppHandle, id: String) -> Result<(), Strin
         .map_err(|e| format!("{e:#}"))?;
     }
     let slug = known.mxbmods_slug.unwrap_or(known.id);
-    crate::install::add_to_library(&app, &cfg, slug, &url, &host, SUBPATH, "")
+    crate::install::add_to_library(&app, &cfg, slug, &url, &host, SUBPATH, "", None)
         .await
         .map_err(|e| format!("{e:#}"))?;
     let game = PathBuf::from(cfg.install_dir());

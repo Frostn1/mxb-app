@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use crate::config::AppDirs;
 use tauri::Manager;
 
 use crate::{extensions as ext, extmcp};
@@ -29,7 +30,7 @@ fn write_author_key(path: &Path, pem: &str) -> Result<(), String> {
 fn author_key(app: &tauri::AppHandle) -> Result<(ed25519_dalek::SigningKey, PathBuf), String> {
     let dir = app
         .path()
-        .app_data_dir()
+        .profile_data_dir()
         .map_err(|e| e.to_string())?
         .join("extensions");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -55,7 +56,7 @@ fn author_key(app: &tauri::AppHandle) -> Result<(ed25519_dalek::SigningKey, Path
 fn author_key_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
-        .app_data_dir()
+        .profile_data_dir()
         .map_err(|e| e.to_string())?
         .join("extensions")
         .join("author-key.pem"))

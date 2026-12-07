@@ -14,6 +14,7 @@
 //! Scope: browsing only. Nothing here downloads, installs or buys — a purchase is a link
 //! out to the store in the user's own browser.
 
+use crate::devdirs::AppDirs;
 use super::Blocked;
 use crate::shop_catalog_session;
 use crate::shop_credentials;
@@ -1171,7 +1172,7 @@ struct CacheMeta {
 
 fn cache_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     use tauri::Manager;
-    let root = app.path().app_cache_dir().ok()?;
+    let root = app.path().profile_cache_dir().ok()?;
     Some(root.join(CACHE_DIR))
 }
 

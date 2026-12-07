@@ -29,6 +29,7 @@
 //! to MediaFire/Drive/Mega and never touch this path, so no large binary is ever marshalled
 //! through JavaScript.
 
+use crate::devdirs::AppDirs;
 use crate::mods::mxb::Fetched;
 use crate::mods::Blocked;
 use crate::mxb_session;
@@ -678,7 +679,7 @@ pub fn inspect_on_startup(app: &AppHandle) {
         }
 
         let domain = mxb_session::site().domain;
-        if let Ok(dir) = app.path().app_local_data_dir() {
+        if let Ok(dir) = app.path().profile_local_data_dir() {
             log::info!("webview profile: {}", dir.display());
         }
         let Ok(url) = mxb_session::base().parse::<tauri::Url>() else {

@@ -1,3 +1,4 @@
+use crate::devdirs::AppDirs;
 use crate::config::AppConfig;
 use anyhow::Context;
 use futures_util::StreamExt;
@@ -258,7 +259,16 @@ pub async fn add_to_library(
     host: &str,
     subpath: &str,
     dest_folder: &str,
+    password: Option<&str>,
 ) -> anyhow::Result<Placed> {
+    // A download that stopped at a password is still on disk: retrying it, with or without
+    // one, unpacks that file again instead of fetching the whole archive a second time.
+    if let Some((archive, work)) = take_locked(slug) {
+        return extract_and_place_blocking(
+            app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer, password,
+        )
+        .await;
+    }
     let client = build_download_client()?;
 
     // MEGA is end-to-end encrypted — no direct URL; use the fetch-and-decrypt path.
@@ -307,7 +317,7 @@ pub async fn download_and_place(
             return Err(e);
         }
     };
-    extract_and_place_blocking(app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer).await
+    extract_and_place_blocking(app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer, None).await
 }
 
 /// Download a whole folder share and install what it held.
@@ -353,14 +363,33 @@ async fn extract_and_place_blocking(
     subpath: &str,
     dest_folder: &str,
     packs: Packs,
+    password: Option<&str>,
 ) -> anyhow::Result<Placed> {
     let app = app.clone();
     let cfg = cfg.clone();
     let slug = slug.to_string();
     let subpath = subpath.to_string();
     let dest_folder = dest_folder.to_string();
+    let password = password.map(str::to_string);
     tauri::async_runtime::spawn_blocking(move || {
-        extract_and_place(&app, &cfg, &slug, &archive, &work, &subpath, &dest_folder, packs)
+        let placed = extract_and_place(
+            &app,
+            &cfg,
+            &slug,
+            &archive,
+            &work,
+            &subpath,
+            &dest_folder,
+            packs,
+            password.as_deref(),
+        );
+        let locked = |e: &anyhow::Error| e.downcast_ref::<crate::archive_guard::ZipLocked>().is_some();
+        if placed.as_ref().is_err_and(locked) {
+            // A wrong password can leave half an archive staged; the next attempt starts clean.
+            let _ = std::fs::remove_dir_all(work.join(STAGED_DIR));
+            lock_slot().insert(slug, (archive, work));
+        }
+        placed
     })
     .await
     .map_err(|e| anyhow::anyhow!("install task failed: {e}"))?
@@ -458,12 +487,18 @@ pub(crate) fn extract_and_place(
     subpath: &str,
     dest_folder: &str,
     packs: Packs,
+    password: Option<&str>,
 ) -> anyhow::Result<Placed> {
     let _install_io = install_io_guard();
     emit(app, slug, "extracting", None, None);
     let extracted = work.join(STAGED_DIR);
     std::fs::create_dir_all(&extracted)?;
-    stage_download(archive, &extracted, subpath)?;
+    match password {
+        Some(password) => {
+            extract_zip_from(File::open(archive)?, &extracted, archive, Some(password))?
+        }
+        None => stage_download(archive, &extracted, subpath)?,
+    }
 
     let name = archive
         .file_name()
@@ -600,7 +635,7 @@ fn place_staged_as(
     )?;
 
     if !bikes.is_empty() {
-        if let Ok(dir) = app.path().app_local_data_dir() {
+        if let Ok(dir) = app.path().profile_local_data_dir() {
             let _ = crate::soundmods::record(&dir, &bikes, slug);
         }
     }
@@ -640,7 +675,7 @@ async fn download_mega_and_place(
             return Err(e);
         }
     };
-    extract_and_place_blocking(app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer).await
+    extract_and_place_blocking(app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer, None).await
 }
 
 /// MEGA links in the one shape the `mega` crate reads: `https://mega.nz/{file|folder}/<h>#<key>`.
@@ -810,7 +845,7 @@ async fn download_mega_folder_and_place(
 
     if let Some(one) = archive {
         let path = root.join(&one.rel);
-        return extract_and_place_blocking(app, cfg, slug, path, work, subpath, dest_folder, Packs::Offer)
+        return extract_and_place_blocking(app, cfg, slug, path, work, subpath, dest_folder, Packs::Offer, None)
             .await;
     }
     emit(app, slug, "extracting", None, None);
@@ -2327,9 +2362,23 @@ fn is_usable_filename(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".."
 }
 
+type Locked = std::collections::HashMap<String, (PathBuf, PathBuf)>;
+
+/// Downloads that stopped at a password, by slug: the archive and the staging folder it sits
+/// in. Held only while the app runs; after a restart the retry downloads it again.
+fn lock_slot() -> std::sync::MutexGuard<'static, Locked> {
+    static LOCKED: std::sync::OnceLock<std::sync::Mutex<Locked>> = std::sync::OnceLock::new();
+    LOCKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The parked download for `slug`, if its archive is still there.
+fn take_locked(slug: &str) -> Option<(PathBuf, PathBuf)> {
+    lock_slot().remove(slug).filter(|(archive, _)| archive.is_file())
+}
+
 pub(crate) fn extract_archive(archive: &Path, dest: &Path) -> anyhow::Result<()> {
     match detect_ext(archive)?.as_str() {
-        "zip" => extract_zip_from(File::open(archive)?, dest, archive)?,
+        "zip" => extract_zip_from(File::open(archive)?, dest, archive, None)?,
         // Every entry name is checked before anything is written — see `archive_guard`.
         // The sweep after it is a second line of defence, not the guard: it only looks
         // inside `dest`, so it could never see a file written beside it.
@@ -2360,10 +2409,11 @@ pub(crate) fn extract_zip_from<R: Read + std::io::Seek>(
     reader: R,
     dest: &Path,
     label: &Path,
+    password: Option<&str>,
 ) -> anyhow::Result<()> {
     // Names are checked before anything is written and link entries are refused; the sweep
     // stays as a second line of defence.
-    crate::archive_guard::extract_zip(reader, dest, label)?;
+    crate::archive_guard::extract_zip(reader, dest, label, password)?;
     purge_escapees(label, dest)
 }
 

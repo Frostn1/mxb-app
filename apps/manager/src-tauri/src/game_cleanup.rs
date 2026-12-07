@@ -38,7 +38,7 @@ pub fn cli() -> Option<i32> {
     if !std::env::args().skip(1).any(|a| a == FLAG) {
         return None;
     }
-    let Some(data) = data_dir() else {
+    let Some(data) = crate::config::local_data_root() else {
         println!("cleanup-game: no app data folder; nothing to do");
         return Some(0);
     };
@@ -53,14 +53,6 @@ pub fn cli() -> Option<i32> {
         println!("cleanup-game: {line}");
     }
     Some(0)
-}
-
-/// The shared app-data root, as [`crate::config::data_dir`] resolves it, without an app handle.
-fn data_dir() -> Option<PathBuf> {
-    if let Some(root) = crate::config::dev_profile_root() {
-        return Some(root.join("data"));
-    }
-    Some(dirs_next::data_local_dir()?.join(crate::config::DATA_ID))
 }
 
 /// The Steam lookup, except under an isolated dev profile (`MXB_DEV_PROFILE_ROOT`): a test run

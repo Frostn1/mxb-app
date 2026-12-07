@@ -9,6 +9,7 @@
 //! visible, since a hidden webview doesn't composite and never runs its frame callbacks.
 //! A window that goes quiet between the two is what [`arm`] rescues.
 
+use crate::devdirs::AppDirs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -43,7 +44,7 @@ static PARKED: AtomicBool = AtomicBool::new(false);
 const PARK_FRESH: Duration = Duration::from_secs(120);
 
 fn park_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("update-parked"))
+    Some(app.path().profile_local_data_dir().ok()?.join("update-parked"))
 }
 
 /// Before installing an update: `parked` marks the restart to stay in the tray, if the window

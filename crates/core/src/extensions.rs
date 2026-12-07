@@ -674,8 +674,8 @@ pub fn wants_displays(state_json: &[u8]) -> bool {
 
 /// [`wants_displays`] for this user's installed extensions (the folder [`extensions_dir`] uses).
 pub fn wants_displays_at_startup() -> bool {
-    dirs_next::data_local_dir()
-        .map(|d| d.join(crate::config::DATA_ID).join("extensions").join("state.json"))
+    crate::config::local_data_root()
+        .map(|d| d.join("extensions").join("state.json"))
         .and_then(|p| std::fs::read(p).ok())
         .is_some_and(|b| wants_displays(&b))
 }
@@ -685,10 +685,11 @@ pub fn wants_displays_at_startup() -> bool {
 // ---------------------------------------------------------------------------------------
 
 pub fn extensions_dir(app: &tauri::AppHandle) -> Result<PathBuf> {
+    use crate::config::AppDirs;
     use tauri::Manager;
     let dir = app
         .path()
-        .app_local_data_dir()
+        .profile_local_data_dir()
         .context("no app data directory")?
         .join("extensions");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;

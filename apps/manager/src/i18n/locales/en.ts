@@ -2006,6 +2006,8 @@ export const en = {
   "downloads.openModPage": "Open the mod's page",
   "downloads.forget": "Remove from list",
   "downloads.rowActions": "More",
+  "downloads.password": "Archive password",
+  "downloads.install": "Install",
   "downloads.failedBadge_one": "{{count}} download failed",
   "downloads.failedBadge_other": "{{count}} downloads failed",
 

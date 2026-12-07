@@ -75,6 +75,7 @@
 // a handful of warnings on every macOS build, which only teaches us to skim past them.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use crate::devdirs::AppDirs;
 use serde::{Deserialize, Serialize};
 
 /// A Visual C++ runtime the FrostMod chain depends on.
@@ -854,7 +855,7 @@ pub async fn install(
 
     let dir = app
         .path()
-        .app_local_data_dir()
+        .profile_local_data_dir()
         .map_err(|e| anyhow::anyhow!("could not resolve the app data dir: {e}"))?
         .join("runtime");
     std::fs::create_dir_all(&dir)?;

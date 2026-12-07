@@ -1,3 +1,4 @@
+use crate::devdirs::AppDirs;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -115,7 +116,7 @@ pub enum PluginCopy {
 pub fn frostmod_dir(app: &AppHandle) -> PathBuf {
     // Local app-data dir (Windows: `%LOCALAPPDATA%\com.frost.mxbikes\frostmod`).
     app.path()
-        .app_local_data_dir()
+        .profile_local_data_dir()
         .expect("could not resolve app local data dir")
         .join("frostmod")
 }

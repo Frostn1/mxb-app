@@ -1984,6 +1984,8 @@ export const sv: Translation = {
   "downloads.openModPage": "Öppna mods sida",
   "downloads.forget": "Ta bort från listan",
   "downloads.rowActions": "Fler",
+  "downloads.password": "Arkivlösenord",
+  "downloads.install": "Installera",
   "downloads.failedBadge_one": "Nerladdning av {{count}} misslyckades",
   "downloads.failedBadge_other": "Nerladdningar av {{count}} misslyckades",
 

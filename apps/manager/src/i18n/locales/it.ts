@@ -2027,6 +2027,8 @@ export const it: Translation = {
   "downloads.openModPage": "Apri la pagina della mod",
   "downloads.forget": "Rimuovi dall'elenco",
   "downloads.rowActions": "Altro",
+  "downloads.password": "Password dell’archivio",
+  "downloads.install": "Installa",
   "downloads.failedBadge_one": "{{count}} download non riuscito",
   "downloads.failedBadge_other": "{{count}} download non riusciti",
 

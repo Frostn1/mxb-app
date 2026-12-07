@@ -32,6 +32,7 @@
 //! to still be parked afterwards. So every Race mode session writes a journal of exactly what
 //! *it* moved, before the first move, and puts back only that.
 
+use crate::devdirs::AppDirs;
 use crate::bikeswap;
 use crate::config::AppConfig;
 use crate::modstate::{self, StateOutcome};
@@ -722,7 +723,7 @@ fn server_row(app: &tauri::AppHandle, address: &str) -> Option<crate::WorldServe
 
 fn journal_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     use tauri::Manager;
-    Some(app.path().app_data_dir().ok()?.join(JOURNAL_FILE))
+    Some(app.path().profile_data_dir().ok()?.join(JOURNAL_FILE))
 }
 
 /// What Race mode is holding right now.

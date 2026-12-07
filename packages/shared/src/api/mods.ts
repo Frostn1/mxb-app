@@ -1804,6 +1804,7 @@ export function addToLibrary(
   host: string,
   subpath: string,
   destFolder: string,
+  password?: string,
 ): Promise<DropPlan | null> {
   return invoke<DropPlan | null>("add_to_library", {
     slug,
@@ -1811,6 +1812,7 @@ export function addToLibrary(
     host,
     subpath,
     destFolder,
+    password: password ?? null,
   });
 }
 

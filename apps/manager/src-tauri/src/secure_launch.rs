@@ -12,6 +12,7 @@
 //! is why the manifest is written there — and the key lease beside it ([`renew_lease`]), without
 //! which a DLL built with the lease key unseals nothing.
 
+use crate::devdirs::AppDirs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ pub struct SecureAsset {
 
 /// Where the registry of secured assets lives.
 fn registry_path(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("secure_assets.json"))
+    Some(app.path().profile_local_data_dir().ok()?.join("secure_assets.json"))
 }
 
 /// The assets provisioned on this machine, or an empty list.
@@ -520,7 +521,7 @@ fn run_dir(app: &AppHandle) -> Option<PathBuf> {
 /// `<app-data>/secure/`, without creating it — where the DLL writes `mxbsecure.log`, so the
 /// log bundle can pick it up.
 pub fn secure_dir(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("secure"))
+    Some(app.path().profile_local_data_dir().ok()?.join("secure"))
 }
 
 /// Stage the DLL into the run dir, copying it only when it isn't already the same bytes — so a

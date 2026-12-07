@@ -1,3 +1,4 @@
+use crate::devdirs::AppDirs;
 use crate::shop_session::SHOP_BASE;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};
@@ -68,7 +69,7 @@ pub async fn fetch_my_downloads(app: &AppHandle, reload: bool) -> anyhow::Result
     let items = parse_my_downloads(&html);
     if items.is_empty() {
         // No rows parsed: dump the raw page so selectors can be re-tuned.
-        if let Ok(dir) = app.path().app_cache_dir() {
+        if let Ok(dir) = app.path().profile_cache_dir() {
             let _ = std::fs::create_dir_all(&dir);
             let dump = dir.join("shop-downloads.html");
             let _ = std::fs::write(&dump, &html);

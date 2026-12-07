@@ -13,6 +13,7 @@
 //! links wherever they ended up. When all three find nothing, the page is dumped to the cache
 //! directory so the selectors can be re-tuned against what the store actually served.
 
+use crate::devdirs::AppDirs;
 use crate::hub_session::HUB_BASE;
 use reqwest::Client;
 use scraper::{ElementRef, Html, Selector};
@@ -124,7 +125,7 @@ fn parse_downloads_page(
             log::info!("MXB Hub reports no downloads on this account");
             return Ok(vec![]);
         }
-        if let Ok(dir) = app.path().app_cache_dir() {
+        if let Ok(dir) = app.path().profile_cache_dir() {
             let _ = std::fs::create_dir_all(&dir);
             let dump = dir.join("hub-downloads.html");
             let _ = std::fs::write(&dump, &html);

@@ -3,6 +3,7 @@
 
 pub(crate) use mxb_core::bikefiles;
 mod archive_guard;
+mod devdirs;
 mod bikeswap;
 mod bundle;
 mod cancel;
@@ -146,6 +147,7 @@ mod voice;
 pub(crate) use mxb_core::winehost;
 
 use config::AppConfig;
+use devdirs::AppDirs;
 use frostmod::ReloadOutcome;
 use frostmod_manage::{FrostmodProcess, FrostmodStatus, InstallReport};
 use library::InstalledMod;
@@ -1350,10 +1352,20 @@ async fn add_to_library(
     host: String,
     subpath: String,
     dest_folder: String,
+    password: Option<String>,
 ) -> Result<Option<dropzone::DropPlan>, String> {
     let cfg = config::load(&app).map_err(|e| format!("{e:#}"))?;
     let _cancel = cancel::begin(&slug);
-    let placed = install::add_to_library(&app, &cfg, &slug, &url, &host, &subpath, &dest_folder)
+    let placed = install::add_to_library(
+        &app,
+        &cfg,
+        &slug,
+        &url,
+        &host,
+        &subpath,
+        &dest_folder,
+        password.as_deref(),
+    )
         .await
         .map(install::Placed::review)
         .map_err(|e| format!("{e:#}"))?;
@@ -1462,7 +1474,7 @@ fn commit_plan(
     let ok: Vec<String> = outcome.installed.iter().map(|i| i.id.clone()).collect();
     let bikes = dropzone::sound_bikes(plan_id, &ok);
     if !bikes.is_empty() {
-        if let Ok(dir) = app.path().app_local_data_dir() {
+        if let Ok(dir) = app.path().profile_local_data_dir() {
             let _ = soundmods::record(&dir, &bikes, "drop");
         }
     }
@@ -1697,7 +1709,7 @@ async fn send_crash_reports_now(app: tauri::AppHandle) -> usize {
 /// resolved at all, which [`logs::info`] reports as a folder that isn't there — the same
 /// as any other missing folder, rather than a special failure mode of its own.
 fn app_log_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
-    app.path().app_log_dir().unwrap_or_default()
+    app.path().profile_log_dir().unwrap_or_default()
 }
 
 /// Save the game's install folder. Only a folder holding the executable is accepted — the
@@ -7537,6 +7549,7 @@ async fn shop_install(
             &subpath,
             &dest_folder,
             install::Packs::PlaceWhole,
+            None,
         )
         .map(|_| dest_folder)
     })
@@ -7548,7 +7561,7 @@ async fn shop_install(
 
     // One place records what a purchase installed, so the badge is written on every path.
     let _ = dest_folder;
-    if let Ok(dir) = app.path().app_local_data_dir() {
+    if let Ok(dir) = app.path().profile_local_data_dir() {
         if let Err(e) = shop_installed::record(&dir, &item.product, &names) {
             log::warn!("could not record what {} installed: {e:#}", item.product);
         }
@@ -7893,6 +7906,7 @@ async fn hub_install(
                 &subpath,
                 &dest_folder,
                 install::Packs::PlaceWhole,
+                None,
             )
             .map(|_| ())
         }
@@ -7906,7 +7920,7 @@ async fn hub_install(
     // Same record the shop's installs write, so both stores' grids get their badge from one
     // place — it is a claim about a product name and the folders it put on disk, and nothing
     // in it is specific to which store sold the thing.
-    if let Ok(dir) = app.path().app_local_data_dir() {
+    if let Ok(dir) = app.path().profile_local_data_dir() {
         if let Err(e) = shop_installed::record(&dir, &item.product, &names) {
             log::warn!("could not record what {} installed: {e:#}", item.product);
         }
@@ -7922,7 +7936,7 @@ async fn hub_install(
 fn shop_installed_map(
     app: tauri::AppHandle,
 ) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     Ok(shop_installed::recorded(&dir))
 }
 
@@ -7934,7 +7948,7 @@ fn record_download(
     app: tauri::AppHandle,
     entry: downloads::NewDownload,
 ) -> Result<Option<downloads::DownloadRecord>, String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     usage::track("mod.download");
     downloads::record(&dir, entry).map_err(|e| format!("{e:#}"))
 }
@@ -7942,19 +7956,19 @@ fn record_download(
 /// Everything downloaded, newest first.
 #[tauri::command]
 fn download_history(app: tauri::AppHandle) -> Result<Vec<downloads::DownloadRecord>, String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     Ok(downloads::history(&dir))
 }
 
 #[tauri::command]
 fn forget_download(app: tauri::AppHandle, id: String) -> Result<(), String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     downloads::forget(&dir, &id).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
 fn clear_download_history(app: tauri::AppHandle) -> Result<(), String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     downloads::clear(&dir).map_err(|e| format!("{e:#}"))
 }
 
@@ -7976,7 +7990,7 @@ fn ledger_candidate(e: &library::LibraryEntry) -> bool {
 /// Blocking: it walks the content folders and the shadow tree. Every caller runs it off the
 /// UI thread.
 fn ledger_reconcile_blocking(app: &tauri::AppHandle) {
-    let Ok(dir) = app.path().app_local_data_dir() else {
+    let Ok(dir) = app.path().profile_local_data_dir() else {
         return;
     };
     let Ok(cfg) = config::load(app) else {
@@ -8026,7 +8040,7 @@ const LEDGER_BACKFILL_PER_PASS: usize = 12;
 #[tauri::command]
 async fn ledger_capture(app: tauri::AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Ok(dir) = app.path().app_local_data_dir() else {
+        let Ok(dir) = app.path().profile_local_data_dir() else {
             return;
         };
         let Ok(cfg) = config::load(&app) else {
@@ -8107,7 +8121,7 @@ async fn ledger_capture(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn library_ledger(app: tauri::AppHandle, subpath: String) -> Result<Vec<ledger::LedgerRow>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+        let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
         let cfg = config::load(&app).map_err(|e| format!("{e:#}"))?;
         let game = cfg.active_game.id().to_string();
         let prefix = format!("{}/", subpath.trim_end_matches('/').to_lowercase());
@@ -8134,7 +8148,7 @@ fn ledger_note_trashed(
     from_path: &str,
     landed: trashbin::TrashedAt,
 ) {
-    let Ok(dir) = app.path().app_local_data_dir() else {
+    let Ok(dir) = app.path().profile_local_data_dir() else {
         return;
     };
     let root = library::mods_root(&cfg.mods_path);
@@ -8149,7 +8163,7 @@ fn ledger_note_trashed(
 #[tauri::command]
 async fn restore_ledger_entry(app: tauri::AppHandle, key: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+        let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
         let cfg = config::load(&app).map_err(|e| format!("{e:#}"))?;
         let game = cfg.active_game.id().to_string();
 
@@ -8174,7 +8188,7 @@ async fn restore_ledger_entry(app: tauri::AppHandle, key: String) -> Result<(), 
 
 #[tauri::command]
 fn forget_ledger_entry(app: tauri::AppHandle, key: String) -> Result<(), String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     let cfg = config::load(&app).map_err(|e| format!("{e:#}"))?;
     ledger::forget(&dir, cfg.active_game.id(), &key).map_err(|e| format!("{e:#}"))
 }
@@ -8183,7 +8197,7 @@ fn forget_ledger_entry(app: tauri::AppHandle, key: String) -> Result<(), String>
 /// only write it straight back.
 #[tauri::command]
 fn clear_ledger(app: tauri::AppHandle) -> Result<(), String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| format!("{e:#}"))?;
+    let dir = app.path().profile_local_data_dir().map_err(|e| format!("{e:#}"))?;
     let cfg = config::load(&app).map_err(|e| format!("{e:#}"))?;
     ledger::clear_gone(&dir, cfg.active_game.id()).map_err(|e| format!("{e:#}"))
 }
@@ -8612,7 +8626,7 @@ async fn mods_state_scan(app: tauri::AppHandle) -> Result<Vec<modstate::ModEntry
 /// Sound-swap bookkeeping the bike scan needs to tell a sound folder from a bike folder.
 fn sound_bikes_of(app: &tauri::AppHandle) -> Vec<String> {
     app.path()
-        .app_local_data_dir()
+        .profile_local_data_dir()
         .map(|d| soundmods::known_bikes(&d))
         .unwrap_or_default()
 }
@@ -8984,10 +8998,9 @@ fn next_graphics_tier(last: Option<&GraphicsAttempt>, version: &str) -> u8 {
     }
 }
 
-/// Rebuilds the `$XDG_DATA_HOME/<identifier>` that `app.path().app_local_data_dir()` returns
-/// on Linux, since the read happens before there is an app handle to ask.
+/// The folder `profile_local_data_dir` resolves to, read before there is an app handle to ask.
 fn graphics_attempt_path() -> Option<std::path::PathBuf> {
-    dirs_next::data_local_dir().map(|d| d.join(APP_IDENTIFIER).join("graphics-attempt.json"))
+    Some(mxb_core::config::local_data_root()?.join("graphics-attempt.json"))
 }
 
 fn read_graphics_attempt() -> Option<GraphicsAttempt> {
@@ -9115,6 +9128,8 @@ fn main() {
     // `antidebug`.
     antidebug::guard();
 
+    devdirs::isolate_webviews();
+
     // A copy of this binary, asked for a Steam app ticket and nothing else. It prints the
     // ticket and exits, and the app proper never touches Steam's API itself.
     //
@@ -9209,9 +9224,7 @@ fn main() {
                 .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
-                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
-                        file_name: None,
-                    }),
+                    tauri_plugin_log::Target::new(devdirs::log_target()),
                 ])
                 .build(),
         )
@@ -9349,7 +9362,7 @@ fn main() {
                     std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default(),
                 );
             }
-            if let Ok(dir) = app.path().app_local_data_dir() {
+            if let Ok(dir) = app.path().profile_local_data_dir() {
                 log::info!("data dir (config/session/frostmod): {}", dir.display());
             }
             // Linux and macOS drive FrostMod by leaving a file in its folder — the one
@@ -9358,7 +9371,7 @@ fn main() {
             // with.
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             frostmod::set_command_dir(frostmod_manage::frostmod_dir(app.handle()));
-            if let Ok(dir) = app.path().app_log_dir() {
+            if let Ok(dir) = app.path().profile_log_dir() {
                 log::info!("log dir: {}", dir.display());
             }
 
@@ -11636,7 +11649,7 @@ fn presets_save(app: tauri::AppHandle, preset: presets::Preset) -> Result<(), St
 
 fn presets_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     app.path()
-        .app_local_data_dir()
+        .profile_local_data_dir()
         .map_err(|e| format!("{e:#}"))
 }
 

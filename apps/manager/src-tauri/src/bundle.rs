@@ -540,6 +540,7 @@ impl Fetched {
                 std::io::BufReader::with_capacity(ZIP_BUF, PartsReader::open(parts)?),
                 dest,
                 Path::new("bundle.zip"),
+                None,
             ),
         }
     }

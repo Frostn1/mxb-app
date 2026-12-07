@@ -32,6 +32,7 @@ import { useInstall, type ModTarget } from "../../Context/Install";
 import { useT, type TFunc, type TKey } from "@/i18n";
 import { dayStart, displayName, formatBytes, formatDay, formatTime } from "@frost/shared/lib/mods";
 import { Button } from "@frost/shared/Components/ui/button";
+import { Input } from "@frost/shared/Components/ui/input";
 import { ContextBarLeft, ContextBarRight, ContextTab } from "../Shell/ContextBar";
 import HelpHint from "@frost/shared/Components/ui/help-hint";
 import {
@@ -148,6 +149,11 @@ export default function Downloads({
   }, [records, search, filter]);
 
   const groups = useMemo(() => groupByDay(shown), [shown]);
+  // The backend keeps one locked archive per mod, so only its newest attempt asks for a password.
+  const newestIds = useMemo(() => {
+    const seen = new Set<string>();
+    return new Set(records.filter((r) => !seen.has(r.slug) && seen.add(r.slug)).map((r) => r.id));
+  }, [records]);
   const shownActivity = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return activityRecords;
@@ -159,7 +165,7 @@ export default function Downloads({
   }, [activityRecords, search]);
 
   /** Straight back through the install queue, with the same destination as last time. */
-  const retry = (r: DownloadRecord) => {
+  const retry = (r: DownloadRecord, password?: string) => {
     // Neither store's download URL survives a restart — the shop's is read out of a WebView and
     // the Hub's is signed per session — so retrying one means going back to where it can be
     // asked for again, not replaying a link.
@@ -174,6 +180,7 @@ export default function Downloads({
       categoryId: r.categoryId ?? undefined,
       url: r.url,
       host: r.host ?? "",
+      password,
     });
   };
 
@@ -264,7 +271,8 @@ export default function Downloads({
                     <DownloadRow
                       key={r.id}
                       record={r}
-                      onRetry={canRetry(r) ? () => retry(r) : undefined}
+                      newest={newestIds.has(r.id)}
+                      onRetry={canRetry(r) ? (password) => retry(r, password) : undefined}
                       onOpenMod={
                         r.slug && r.source === "site"
                           ? () =>
@@ -419,19 +427,24 @@ function ActivityRow({ record }: { record: ActivityRecord }) {
 
 function DownloadRow({
   record,
+  newest,
   onRetry,
   onOpenMod,
   onShowInLibrary,
   onForget,
 }: {
   record: DownloadRecord;
-  onRetry?: () => void;
+  newest: boolean;
+  onRetry?: (password?: string) => void;
   onOpenMod?: () => void;
   onShowInLibrary?: () => void;
   onForget: () => void;
 }) {
   const t = useT();
+  const [password, setPassword] = useState("");
   const failed = record.status === "failed";
+  // The prefixes of the backend's `archive_guard::ZipLocked` messages: an encrypted zip.
+  const locked = newest && failed && /^(Password needed|Wrong password):/.test(record.error ?? "");
   const SourceIcon =
     record.source === "shop" || record.source === "hub"
       ? Store
@@ -472,9 +485,30 @@ function DownloadRow({
         {failed && record.error && (
           <p className="select-text text-[11.5px] text-destructive/90">{record.error}</p>
         )}
+        {locked && onRetry && (
+          <form
+            className="mt-1 flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (password) onRetry(password);
+            }}
+          >
+            <Input
+              type="password"
+              autoComplete="off"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={t("downloads.password")}
+              className="h-8 max-w-[260px] text-[12px]"
+            />
+            <Button type="submit" size="sm" disabled={!password}>
+              {t("downloads.install")}
+            </Button>
+          </form>
+        )}
       </div>
-      {onRetry && (
-        <Button variant="outline" size="sm" className="flex-none" onClick={onRetry}>
+      {onRetry && !locked && (
+        <Button variant="outline" size="sm" className="flex-none" onClick={() => onRetry()}>
           <RotateCw className="size-3.5" /> {t("common.retry")}
         </Button>
       )}

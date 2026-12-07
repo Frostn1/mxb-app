@@ -15,6 +15,7 @@
 //! held for a shorter while than a hit, because a track absent today can be uploaded
 //! tomorrow.
 
+use crate::devdirs::AppDirs;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -97,7 +98,7 @@ fn path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     Ok(app
         .path()
-        .app_data_dir()
+        .profile_data_dir()
         .map_err(|e| format!("no data directory: {e}"))?
         .join("tracks.json"))
 }

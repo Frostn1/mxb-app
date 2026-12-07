@@ -14,6 +14,7 @@
 //! `src/lib/imgcache.ts`, which uses Tauri's `convertFileSrc` because the scheme resolves to
 //! a different shape on Windows than on macOS and Linux.
 
+use crate::devdirs::AppDirs;
 use percent_encoding::percent_decode_str;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -139,7 +140,7 @@ pub fn traffic() -> (u64, u64) {
 pub fn start_maintenance(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Ok(root) = app.path().app_cache_dir() {
+        if let Ok(root) = app.path().profile_cache_dir() {
             // Nothing will ever read these again.
             for old in ["img-cache"] {
                 let _ = std::fs::remove_dir_all(root.join(old));
@@ -240,7 +241,7 @@ fn requested_width(uri: &str) -> Option<u32> {
 // ───────────────────────────────── cache ─────────────────────────────────
 
 fn cache_root(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_cache_dir().ok()?.join(CACHE_DIR))
+    Some(app.path().profile_cache_dir().ok()?.join(CACHE_DIR))
 }
 
 /// `<root>/<first two hex chars>/<hash>.img`, so no single directory holds thousands of
@@ -718,7 +719,7 @@ fn miss_key(url: &str, width: Option<u32>) -> String {
 /// Beside the cache rather than inside it: [`prune`] walks `CACHE_DIR` deleting whatever it
 /// finds by age, and the book is not a thumbnail.
 fn miss_path(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_cache_dir().ok()?.join("image-misses.json"))
+    Some(app.path().profile_cache_dir().ok()?.join("image-misses.json"))
 }
 
 /// The book, in memory for the run and written through on every new refusal.

@@ -852,10 +852,51 @@ pub fn dev_profile_root() -> Option<PathBuf> {
 /// Keeps `app` in the signature: every caller already has one, so nothing downstream
 /// changes, and a platform quirk would have somewhere to live.
 pub fn data_dir(_app: &AppHandle) -> Option<PathBuf> {
+    local_data_root()
+}
+
+/// [`data_dir`] for code that has no AppHandle to pass.
+pub fn local_data_root() -> Option<PathBuf> {
     if let Some(root) = dev_profile_root() {
         return Some(root.join("data"));
     }
     Some(dirs_next::data_local_dir()?.join(DATA_ID))
+}
+
+/// Tauri's app folders, kept inside the dev profile when one is set.
+///
+/// Tauri's path resolver has never heard of [`dev_profile_root`]: a dev run beside a real
+/// install read and wrote the installed app's download history, library ledger, logs and
+/// WebView cookies. Ask for every app folder through this instead. Outside a dev profile
+/// (always, in a release build) it answers exactly what Tauri does.
+///
+/// The names differ from the resolver's own on purpose: an inherent method of the same name
+/// would win over the trait's, and the redirect would silently stop happening.
+pub trait AppDirs {
+    fn profile_local_data_dir(&self) -> tauri::Result<PathBuf>;
+    fn profile_data_dir(&self) -> tauri::Result<PathBuf>;
+    fn profile_cache_dir(&self) -> tauri::Result<PathBuf>;
+    fn profile_log_dir(&self) -> tauri::Result<PathBuf>;
+}
+
+impl<R: tauri::Runtime> AppDirs for tauri::path::PathResolver<R> {
+    fn profile_local_data_dir(&self) -> tauri::Result<PathBuf> {
+        dev_profile_dir("data").map_or_else(|| self.app_local_data_dir(), Ok)
+    }
+    fn profile_data_dir(&self) -> tauri::Result<PathBuf> {
+        dev_profile_dir("roaming").map_or_else(|| self.app_data_dir(), Ok)
+    }
+    fn profile_cache_dir(&self) -> tauri::Result<PathBuf> {
+        dev_profile_dir("cache").map_or_else(|| self.app_cache_dir(), Ok)
+    }
+    fn profile_log_dir(&self) -> tauri::Result<PathBuf> {
+        dev_profile_dir("data/logs").map_or_else(|| self.app_log_dir(), Ok)
+    }
+}
+
+/// `sub` inside the dev profile, or `None` outside one.
+pub fn dev_profile_dir(sub: &str) -> Option<PathBuf> {
+    dev_profile_root().map(|root| root.join(sub))
 }
 
 /// The shared cache root — decoded tracks, unpacked archives.

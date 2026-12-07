@@ -46,7 +46,8 @@ import { supportMoment } from "@frost/shared/api/support";
  *  HTTP client on that store), while an MXB Hub purchase streams over the same client every
  *  other download uses. Nothing above this line has to know that, but the branch below does. */
 export type InstallSource =
-  | { kind: "download"; url: string; host: string }
+  /** `password` unlocks an encrypted zip; the backend reuses the archive it already fetched. */
+  | { kind: "download"; url: string; host: string; password?: string }
   | { kind: "import"; path: string }
   | { kind: "shop"; item: ShopItem }
   | { kind: "hub"; item: HubItem };
@@ -214,7 +215,7 @@ interface InstallContextValue {
    *  what the busy ones are doing. A no-op for anything not still waiting. */
   promote: (key: string) => void;
   startInstall: (
-    p: Omit<StartParams, "source"> & { url: string; host: string },
+    p: Omit<StartParams, "source"> & { url: string; host: string; password?: string },
   ) => void;
   startImport: (p: Omit<StartParams, "source"> & { path: string }) => void;
   /** Queue a mod whose download link and destination still have to be looked up — it takes its
@@ -425,7 +426,14 @@ export function InstallProvider({
 
     try {
       if (source.kind === "download") {
-        const pack = await addToLibrary(slug, source.url, source.host, subpath, destFolder);
+        const pack = await addToLibrary(
+          slug,
+          source.url,
+          source.host,
+          subpath,
+          destFolder,
+          source.password,
+        );
         if (pack) {
           // Not one mod but several — a pack, and nothing has been written. The review sheet
           // owns the staged bytes from here, and records its own history rows when the user
@@ -739,8 +747,8 @@ export function InstallProvider({
   );
 
   const startInstall: InstallContextValue["startInstall"] = useCallback(
-    ({ url, host, ...rest }) =>
-      enqueue({ ...rest, source: { kind: "download", url, host } }),
+    ({ url, host, password, ...rest }) =>
+      enqueue({ ...rest, source: { kind: "download", url, host, password } }),
     [enqueue],
   );
 
