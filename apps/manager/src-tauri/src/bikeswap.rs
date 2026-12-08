@@ -102,18 +102,35 @@ pub fn server_accepts(bike: &BikeIdentity, categories: &[String], bike_ids: &[St
     category_ok && id_ok
 }
 
-/// Pick the first compatible installed bike.
+/// The bike to ride onto a server-browser row: the rider's own when the server takes it,
+/// otherwise the first installed bike in the earliest listed category that has one.
 ///
-/// [`scan_installed_bikes`] gives this function a deterministic display-name/id/path order,
-/// so two joins with an unchanged install always make the same choice.
-pub fn compatible_bike<'a>(
+/// Category order is the server's preference, not noise. "Classic 125 Cup" advertises
+/// `Classic MX2 OEM/MX2-2T OEM`; walking the install in display-name order instead put a
+/// rider on a Fantic XX125 2023 (MX2-2T) ahead of every classic 125 they owned.
+/// [`scan_installed_bikes`]' order still breaks ties within a category, so an unchanged
+/// install always makes the same choice.
+///
+/// A rider already on a bike of any listed category keeps it: on a mixed `MX1 OEM/MX2 OEM`
+/// server an MX2 rider is where they meant to be.
+pub fn bike_for_server<'a>(
     bikes: &'a [BikeIdentity],
+    active: Option<&str>,
     categories: &[String],
     bike_ids: &[String],
 ) -> Option<&'a BikeIdentity> {
-    bikes
-        .iter()
-        .find(|bike| server_accepts(bike, categories, bike_ids))
+    let kept = bikes.iter().find(|bike| {
+        active.is_some_and(|id| bike.id.eq_ignore_ascii_case(id.trim()))
+            && server_accepts(bike, categories, bike_ids)
+    });
+    if kept.is_some() || categories.is_empty() {
+        return kept.or_else(|| bikes.iter().find(|bike| server_accepts(bike, categories, bike_ids)));
+    }
+    categories.iter().find_map(|category| {
+        bikes
+            .iter()
+            .find(|bike| server_accepts(bike, std::slice::from_ref(category), bike_ids))
+    })
 }
 
 /// Read a bike's identity from a loose folder (`<dir>/<name>.ini` + `.cfg`) or a
@@ -393,11 +410,11 @@ engine
         }
         assert!(!server_accepts(&mk("MX3 OEM"), &classes, &[]));
         let bikes = vec![mk("MX3 OEM"), mk("MX2 OEM")];
-        assert_eq!(compatible_bike(&bikes, &classes, &[]).unwrap().class, "MX2 OEM");
+        assert_eq!(bike_for_server(&bikes, None, &classes, &[]).unwrap().class, "MX2 OEM");
     }
 
     #[test]
-    fn compatible_bike_uses_the_scan_order() {
+    fn bike_for_server_uses_the_scan_order_within_a_category() {
         let mk = |id: &str, class: &str| BikeIdentity {
             id: id.into(),
             name: id.into(),
@@ -409,7 +426,45 @@ engine
             mk("second", "MX2 OEM"),
             mk("other", "MX1 OEM"),
         ];
-        let picked = compatible_bike(&bikes, &["MX2 OEM".into()], &[]).unwrap();
+        let picked = bike_for_server(&bikes, None, &["MX2 OEM".into()], &[]).unwrap();
         assert_eq!(picked.id, "first");
+    }
+
+    /// Sean, 2026-12-06: joined "Classic 125 Cup" (40.160.16.123:54471) on a 250 and landed
+    /// on the Fantic XX125, an MX2-2T bike, because it sorts first by name. The bikes are his
+    /// installed 125s and the 250 he was on, with their real ids and display names.
+    #[test]
+    fn classic_125_cup_puts_the_rider_on_a_classic_125() {
+        let mut bikes: Vec<BikeIdentity> = [
+            ("MX2OEM_1996_Honda_CR125", "Honda CR125 1996", "Classic MX2 OEM"),
+            ("MX2OEM_2002_Kawasaki_KX125", "Kawasaki KX125 2002", "Classic MX2 OEM"),
+            ("MX2OEM_2003_Suzuki_RM125", "Suzuki RM125 2003", "Classic MX2 OEM"),
+            ("MX2OEM_2023_Fantic_XX125", "Fantic XX125 2023", "MX2-2T OEM"),
+            ("MX2OEM_2023_Husqvarna_TC_125", "Husqvarna TC 125 2023", "MX2-2T OEM"),
+            ("MX2OEM_2023_KTM_125_SX", "KTM 125 SX 2023", "MX2-2T OEM"),
+            ("MX2OEM_2023_TM_MX_125", "TM MX 125 2023", "MX2-2T OEM"),
+            ("MX2OEM_2023_Yamaha_YZ125", "Yamaha YZ125 2023", "MX2-2T OEM"),
+            ("MX2OEM_2024_GasGas_MC_125", "GasGas MC 125 2024", "MX2-2T OEM"),
+            ("MX2OEM_2023_KTM_250_SX-F", "KTM 250 SX-F 2023", "MX2 OEM"),
+        ]
+        .into_iter()
+        .map(|(id, name, class)| BikeIdentity {
+            id: id.into(),
+            name: name.into(),
+            class: class.into(),
+            path: String::new(),
+        })
+        .collect();
+        bikes.sort_by_key(|b| b.name.to_lowercase());
+        let categories = ["Classic MX2 OEM".to_string(), "MX2-2T OEM".to_string()];
+
+        for active in [Some("MX2OEM_2023_KTM_250_SX-F"), None] {
+            let picked = bike_for_server(&bikes, active, &categories, &[]).unwrap();
+            assert_eq!(picked.id, "MX2OEM_1996_Honda_CR125", "riding {active:?}");
+        }
+        for kept in ["MX2OEM_2002_Kawasaki_KX125", "MX2OEM_2023_Fantic_XX125"] {
+            let picked = bike_for_server(&bikes, Some(kept), &categories, &[]).unwrap();
+            assert_eq!(picked.id, kept, "a bike the server takes stays");
+        }
     }
 }

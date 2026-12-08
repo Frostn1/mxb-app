@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ChevronLeft, Heart, type LucideIcon } from "lucide-react";
 import { cn } from "@frost/shared/lib/utils";
 import { Button } from "@frost/shared/Components/ui/button";
@@ -27,8 +27,9 @@ export function ActionBar({
   /** Drawn in place of the picture when the source has none. */
   fallbackIcon?: LucideIcon;
   title: string;
-  /** "Track · Author · v1.2" — anything empty is dropped rather than left as a stray dot. */
-  meta: (string | null | undefined | false)[];
+  /** "Track · Author · v1.2" — anything empty is dropped rather than left as a stray dot.
+   *  A part can be a control, such as an author that opens their other mods. */
+  meta: ReactNode[];
   /**
    * Adds the way out to the bar itself. Browse and the library put their breadcrumb in the
    * context bar above, because that row is theirs while a mod is open; the stores keep their
@@ -39,7 +40,7 @@ export function ActionBar({
   /** The state chip and the primary action, right-aligned. */
   children?: ReactNode;
 }) {
-  const parts = meta.filter((m): m is string => !!m && m.trim() !== "");
+  const parts = meta.filter((m) => (typeof m === "string" ? m.trim() !== "" : !!m));
   return (
     <div className="flex h-[60px] flex-none items-center gap-3.5 border-b border-border bg-window px-7">
       {onBack && (
@@ -66,7 +67,12 @@ export function ActionBar({
         </h1>
         {parts.length > 0 && (
           <span className="truncate font-cond text-[11.5px] leading-tight text-muted-foreground">
-            {parts.join(" · ")}
+            {parts.map((part, i) => (
+              <Fragment key={i}>
+                {i > 0 && " · "}
+                {part}
+              </Fragment>
+            ))}
           </span>
         )}
       </div>

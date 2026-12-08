@@ -831,6 +831,7 @@ struct PostMeta {
     categories: Vec<String>,
     /// The API's author, used when the page carries no byline.
     author: Option<String>,
+    author_url: Option<String>,
 }
 
 /// The metadata from the official API (mxb-mods only). `Ok(None)` when it has no such mod,
@@ -866,6 +867,7 @@ async fn detail_meta_api(slug: &str) -> anyhow::Result<Option<PostMeta>> {
         images,
         categories,
         author: m.author,
+        author_url: m.author_url,
     }))
 }
 
@@ -900,6 +902,7 @@ pub async fn detail(slug: &str) -> anyhow::Result<ModDetail> {
         mut images,
         categories,
         author: api_author,
+        author_url: api_author_url,
     } = meta;
 
     // 2. Download links + version from the rendered page HTML. A block here used to be
@@ -931,8 +934,8 @@ pub async fn detail(slug: &str) -> anyhow::Result<ModDetail> {
     }
 
     let (author, author_url) = match author {
-        Some((name, url)) => (Some(name), url),
-        None => (api_author, None),
+        Some((name, url)) => (Some(name), api_author_url.or(url)),
+        None => (api_author, api_author_url),
     };
     Ok(ModDetail {
         id,
@@ -947,6 +950,7 @@ pub async fn detail(slug: &str) -> anyhow::Result<ModDetail> {
         author_url,
         downloads,
         categories,
+        password: parse_password(&html),
     })
 }
 
@@ -1001,6 +1005,7 @@ async fn detail_meta_site(slug: &str) -> anyhow::Result<PostMeta> {
         images,
         categories: term_names(&post),
         author: None,
+        author_url: None,
     })
 }
 
@@ -1591,6 +1596,15 @@ fn parse_downloads(html: &str) -> Vec<DownloadOption> {
     out
 }
 
+/// The archive password in the download block. A scheduled one that isn't out yet shows a
+/// countdown instead, so there is none to read.
+fn parse_password(html: &str) -> Option<String> {
+    let doc = Html::parse_document(html);
+    let sel = Selector::parse("code#download-password").unwrap();
+    let password = doc.select(&sel).next()?.text().collect::<String>();
+    Some(password.trim().to_string()).filter(|p| !p.is_empty())
+}
+
 fn parse_version(html: &str) -> Option<String> {
     let doc = Html::parse_document(html);
     let sel = Selector::parse("p.betas").ok()?;
@@ -1628,10 +1642,12 @@ fn parse_og_image(html: &str) -> Option<String> {
 fn parse_author(html: &str) -> Option<(String, Option<String>)> {
     let doc = Html::parse_document(html);
 
-    if let Ok(sel) = Selector::parse(r#".post-header a[href*="/author/"]"#) {
+    // The old theme's post header, then the current theme's `<a class="nd-meta-author">by Name</a>`.
+    if let Ok(sel) = Selector::parse(r#".post-header a[href*="/author/"], a.nd-meta-author[href*="/author/"]"#) {
         if let Some(el) = doc.select(&sel).next() {
             let name = el.text().collect::<String>();
             let name = name.trim();
+            let name = name.strip_prefix("by ").unwrap_or(name).trim();
             if !name.is_empty() {
                 return Some((name.to_string(), el.value().attr("href").map(str::to_string)));
             }
@@ -1784,6 +1800,17 @@ mod tests {
             "Kalat le Nul",
             "the same parse has to serve both catalogs"
         );
+
+        // mxb-mods' current theme: no post header, the byline is its own link.
+        let current = r#"
+            <a class="nd-meta-author" href="https://mxb-mods.com/author/aluminuim12/"><img src="a.webp" alt=""> by ALUMINIZED</a>"#;
+        assert_eq!(
+            parse_author(current),
+            Some((
+                "ALUMINIZED".to_string(),
+                Some("https://mxb-mods.com/author/aluminuim12/".to_string())
+            ))
+        );
     }
 
     #[test]
@@ -1803,6 +1830,13 @@ mod tests {
 
         // No byline at all — a page must still parse rather than inventing one.
         assert_eq!(parse_author("<div class=\"post-header\"></div>"), None);
+    }
+
+    #[test]
+    fn reads_the_archive_password_from_the_download_block() {
+        let page = include_str!("../../tests/fixtures/mxbmods-wdr-mx-26-rd-10.html");
+        assert_eq!(parse_password(page).as_deref(), Some("9c!&6N/^0rDC"));
+        assert_eq!(parse_downloads(page).len(), 2, "the same page still yields its mirrors");
     }
 
     #[test]

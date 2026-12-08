@@ -499,6 +499,8 @@ pub struct Meta {
     /// The card picture, for a post whose gallery is otherwise empty.
     pub image: Option<String>,
     pub author: Option<String>,
+    /// The author's profile on the site.
+    pub author_url: Option<String>,
     pub category_ids: Vec<u64>,
 }
 
@@ -517,6 +519,7 @@ pub fn parse_meta(v: &Value) -> Option<Meta> {
             .unwrap_or_default(),
         image: text(v, "image").or_else(|| text(v, "thumbnail")).map(str::to_string),
         author: summary.author,
+        author_url: v.get("author").and_then(|a| text(a, "url")).map(str::to_string),
         category_ids: category_ids(v),
     })
 }
@@ -634,7 +637,7 @@ mod tests {
       {"slug":"no-id","title":"broken row"}]}"#;
 
     const FULL: &str = r#"{"id":196902,"slug":"the-sand-track-mx-2","title":"the sand track MX","link":"https:\/\/mxb-mods.com\/the-sand-track-mx-2\/",
-      "date":"2026-11-08T02:20:38Z","modified":"2026-11-08T02:20:38Z","author":{"id":68091,"name":"kdub_403"},"categories":[22],
+      "date":"2026-11-08T02:20:38Z","modified":"2026-11-08T02:20:38Z","author":{"id":68091,"name":"kdub_403","url":"https:\/\/mxb-mods.com\/user\/kdub_403\/"},"categories":[22],
       "image":"https:\/\/mxb-mods.com\/img-320x257.webp","thumbnail":"https:\/\/mxb-mods.com\/img-320x257.webp",
       "rating":{"average":0,"count":0},"views":10,"password_protected":false,
       "content_html":"<p>a fun flowy track<\/p>\n<p>great for beginers<\/p>",
@@ -688,6 +691,7 @@ mod tests {
         assert!(m.content_html.starts_with("<p>a fun flowy track</p>"));
         assert_eq!(m.category_ids, [22]);
         assert_eq!(m.author.as_deref(), Some("kdub_403"));
+        assert_eq!(m.author_url.as_deref(), Some("https://mxb-mods.com/user/kdub_403/"));
     }
 
     #[test]

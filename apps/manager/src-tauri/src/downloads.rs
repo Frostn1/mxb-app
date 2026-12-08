@@ -169,6 +169,10 @@ pub fn record(dir: &Path, new: NewDownload) -> anyhow::Result<Option<DownloadRec
         status: new.status,
         error: new.error,
     };
+    if entry.status == "installed" && !entry.slug.is_empty() {
+        // The mod is in now, so its earlier failures have nothing left to retry.
+        store.records.retain(|r| !(r.slug == entry.slug && r.status == "failed"));
+    }
     store.records.insert(0, entry.clone());
     store.records.truncate(MAX_RECORDS);
     save(dir, &store)?;
@@ -307,6 +311,21 @@ mod tests {
             back[0].url.is_some(),
             "without the link the row can't offer a retry"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_install_resolves_that_mods_earlier_failures() {
+        let dir = tmp("resolve");
+        record(&dir, sample("Other", "failed")).unwrap();
+        record(&dir, sample("WDR", "failed")).unwrap();
+        record(&dir, sample("WDR", "failed")).unwrap();
+        record(&dir, sample("WDR", "installed")).unwrap();
+
+        let back = history(&dir);
+        let rows: Vec<(&str, &str)> =
+            back.iter().map(|r| (r.title.as_str(), r.status.as_str())).collect();
+        assert_eq!(rows, [("WDR", "installed"), ("Other", "failed")]);
         let _ = fs::remove_dir_all(&dir);
     }
 

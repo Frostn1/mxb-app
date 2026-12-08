@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07 — fbx3edf v0.6.13
+
+### Fixed
+- **Line up on works on a stock bike whose folder has no model you can open.** With only paints in the bike's folder, or a model locked to another player, Convert's Line up on stopped with "the target bike has no readable model parts". It now fits on the stock bike, read in memory; nothing of it is written.
+
+### Changed
+- **Dropped zero-size triangles no longer fill the results.** The converter drops them quietly; the detail is in the log file.
+
 ## 2026-12-05 — fbx3edf v0.6.12
 
 ### Changed

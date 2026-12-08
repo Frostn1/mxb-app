@@ -76,6 +76,10 @@ function pendingKey({ slug, subpath }: PendingInstall): string {
   return JSON.stringify([slug, subpath, null]);
 }
 
+function failedToastId(slug: string): string {
+  return `install-failed:${slug}`;
+}
+
 /** What a pending install comes back with: an ordinary download, worked out late. */
 export type ResolvedInstall = Omit<StartParams, "source"> & {
   url: string;
@@ -466,6 +470,7 @@ export function InstallProvider({
         isGameRunning().catch(() => false),
         getModsRoot().catch(() => null),
       ]);
+      toast.dismiss(failedToastId(slug));
       toast.success(tRef.current("install.installed", { title }), {
         description: (
           <>
@@ -514,7 +519,8 @@ export function InstallProvider({
             onDismiss={() => toast.dismiss(id)}
           />
         ),
-        { duration: Infinity },
+        // One per mod: a second failure replaces the first, and an install clears it.
+        { id: failedToastId(slug), duration: Infinity },
       );
     } finally {
       cancelledKeysRef.current.delete(key);

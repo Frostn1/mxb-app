@@ -141,6 +141,10 @@ pub struct ModDetail {
     /// A livery's model category names the bike it's for far more precisely than its title
     /// does, which is what the install picker ranks destinations by.
     pub categories: Vec<String>,
+    /// The archive password the page prints above its mirrors. The install tries it before
+    /// asking; the page itself has no use for it.
+    #[serde(skip)]
+    pub password: Option<String>,
 }
 
 #[allow(async_fn_in_trait)]

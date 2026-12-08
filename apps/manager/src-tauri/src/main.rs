@@ -4450,18 +4450,11 @@ fn select_bike_for_listed_server(
         .ok_or_else(|| "server_bike_no_profile".to_string())?;
     let installed = bikeswap::scan_installed_bikes(&cfg.mods_path);
     let active = presets::active_bike(&profiles_dir, &profile);
-
-    if active.as_deref().is_some_and(|id| {
-        installed.iter().any(|bike| {
-            bike.id.eq_ignore_ascii_case(id)
-                && bikeswap::server_accepts(bike, categories, bike_ids)
-        })
-    }) {
+    let selected = bikeswap::bike_for_server(&installed, active.as_deref(), categories, bike_ids)
+        .ok_or_else(|| "server_bike_no_match".to_string())?;
+    if active.is_some_and(|id| selected.id.eq_ignore_ascii_case(&id)) {
         return Ok(());
     }
-
-    let selected = bikeswap::compatible_bike(&installed, categories, bike_ids)
-        .ok_or_else(|| "server_bike_no_match".to_string())?;
     presets::set_active_bike(&profiles_dir, &profile, &selected.id)
         .map_err(|e| format!("{e:#}"))?;
     log::info!(

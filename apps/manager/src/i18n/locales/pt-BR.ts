@@ -662,6 +662,7 @@ export const ptBR: Translation = {
   "modDetail.modFiles": "Arquivos de mod",
   "modDetail.loadFailed": "Não foi possível carregar este mod",
   "modDetail.openOnSite": "Abrir no {{site}}",
+  "modDetail.authorHint": "Perfil de {{author}} em {{site}}",
   "modsVerify.shown": "Conclua a verificação na janela “Verifying access to {{site}}”.",
   "modsVerify.cleared": "{{site}} verificado.",
   "modsVerify.dismissed": "As páginas de mods de {{site}} não carregam. Tente de novo para verificar outra vez.",

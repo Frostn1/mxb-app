@@ -663,6 +663,7 @@ export const en = {
   "modDetail.modFiles": "Mod files",
   "modDetail.loadFailed": "Couldn't load this mod",
   "modDetail.openOnSite": "Open on {{site}}",
+  "modDetail.authorHint": "{{author}}'s profile on {{site}}",
   "modsVerify.shown": "Finish the check in the “Verifying access to {{site}}” window.",
   "modsVerify.cleared": "{{site}} verified.",
   "modsVerify.dismissed": "Mod pages from {{site}} won't load. Retry to check again.",

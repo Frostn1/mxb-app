@@ -435,6 +435,7 @@ export default function ModDetail({
 
   // What a rider decides on, laid over the picture. The file's plumbing — its format, its
   // mirrors — is not a reason to install anything, so it does not get a figure.
+  const { author, authorUrl } = detail;
   const figures: Figure[] = [
     { label: t("shopCatalog.updated"), value: formatDate(detail.date) },
     ...(detail.version ? [{ label: "Version", value: detail.version }] : []),
@@ -453,7 +454,21 @@ export default function ModDetail({
       <ActionBar
         image={detail.images[0] ?? null}
         title={detail.title}
-        meta={[t(modType.label), detail.author, detail.version]}
+        meta={[
+          t(modType.label),
+          author && authorUrl ? (
+            <button
+              onClick={() => void open(authorUrl)}
+              title={t("modDetail.authorHint", { author, site: game.catalogDomain })}
+              className="cursor-default transition-colors hover:text-foreground hover:underline"
+            >
+              {author}
+            </button>
+          ) : (
+            author
+          ),
+          detail.version,
+        ]}
         onBack={onBack}
         backLabel={t("common.back")}
       >

@@ -667,6 +667,7 @@ export const de: Translation = {
   "modDetail.modFiles": "Mod-Dateien",
   "modDetail.loadFailed": "Diese Mod konnte nicht geladen werden",
   "modDetail.openOnSite": "Auf {{site}} öffnen",
+  "modDetail.authorHint": "Profil von {{author}} auf {{site}}",
   "modsVerify.shown": "Schließe die Prüfung im Fenster “Verifying access to {{site}}” ab.",
   "modsVerify.cleared": "{{site}} bestätigt.",
   "modsVerify.dismissed": "Mod-Seiten von {{site}} laden nicht. Versuch es erneut, um neu zu prüfen.",

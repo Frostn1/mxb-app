@@ -69,8 +69,12 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     void recordDownload(entry)
       .then((saved) => {
         // Prepend what the backend actually stored rather than re-reading the file: it owns
-        // the id and the timestamp, and this keeps a bulk install to one write each.
-        if (saved) setRecords((cur) => [saved, ...cur]);
+        // the id and the timestamp, and this keeps a bulk install to one write each. An
+        // install drops that mod's earlier failures, as the backend just did.
+        if (!saved) return;
+        const resolved = (r: DownloadRecord) =>
+          saved.status === "installed" && !!saved.slug && r.slug === saved.slug && r.status === "failed";
+        setRecords((cur) => [saved, ...cur.filter((r) => !resolved(r))]);
       })
       .catch(() => {});
   }, []);

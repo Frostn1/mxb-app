@@ -263,31 +263,96 @@ pub async fn add_to_library(
 ) -> anyhow::Result<Placed> {
     // A download that stopped at a password is still on disk: retrying it, with or without
     // one, unpacks that file again instead of fetching the whole archive a second time.
-    if let Some((archive, work)) = take_locked(slug) {
+    let placed = match take_locked(slug) {
+        Some((parked, work)) => {
+            unlock(app, cfg, slug, parked, work, subpath, dest_folder, password).await
+        }
+        None => async {
+            let client = build_download_client()?;
+
+            // MEGA is end-to-end encrypted — no direct URL; use the fetch-and-decrypt path.
+            let h = host.to_lowercase();
+            let u = url.to_lowercase();
+            if h.contains("mega") || u.contains("mega.nz") || u.contains("mega.co") {
+                return download_mega_and_place(app, cfg, &client, slug, url, subpath, dest_folder)
+                    .await;
+            }
+
+            emit(app, slug, "resolving", None, None);
+            match resolve_share(&client, url, host).await? {
+                Resolved::File(direct) => {
+                    download_and_place(app, cfg, &client, slug, &direct, subpath, dest_folder).await
+                }
+                Resolved::Folder { name, files } => {
+                    download_folder_and_place(
+                        app, cfg, &client, slug, &name, &files, subpath, dest_folder,
+                    )
+                    .await
+                }
+            }
+        }
+        .await,
+    };
+
+    // The mod page prints the archive's password above its mirrors: try it before asking.
+    let asks = |e: &anyhow::Error| e.downcast_ref() == Some(&crate::archive_guard::ZipLocked::NeedsPassword);
+    if password.is_none() && placed.as_ref().is_err_and(asks) {
+        let page = crate::mods::mxb::detail(slug).await.ok().and_then(|d| d.password);
+        if let (Some(page), Some((parked, work))) = (page, take_locked(slug)) {
+            let unlocked =
+                unlock(app, cfg, slug, parked, work, subpath, dest_folder, Some(&page)).await;
+            // One that doesn't fit is parked again, and the user is asked as if there were none.
+            if !unlocked.as_ref().is_err_and(is_locked) {
+                return unlocked;
+            }
+        }
+    }
+    placed
+}
+
+fn is_locked(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::archive_guard::ZipLocked>().is_some()
+}
+
+/// Unpack a download that stopped at a password: one archive, or a folder share's tree.
+#[allow(clippy::too_many_arguments)]
+async fn unlock(
+    app: &AppHandle,
+    cfg: &AppConfig,
+    slug: &str,
+    parked: PathBuf,
+    work: PathBuf,
+    subpath: &str,
+    dest_folder: &str,
+    password: Option<&str>,
+) -> anyhow::Result<Placed> {
+    if !parked.is_dir() {
         return extract_and_place_blocking(
-            app, cfg, slug, archive, work, subpath, dest_folder, Packs::Offer, password,
+            app, cfg, slug, parked, work, subpath, dest_folder, Packs::Offer, password,
         )
         .await;
     }
-    let client = build_download_client()?;
+    let tree = parked.clone();
+    let password = password.map(str::to_string);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _install_io = install_io_guard();
+        extract_nested(&tree, password.as_deref())
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("install task failed: {e}"))?
+    .map_err(|e| park_folder(slug, e, parked.clone(), &work))?;
+    let name = parked.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    place_staged_named(app, cfg, slug, work, subpath, dest_folder, Packs::OfferFolder, &name).await
+}
 
-    // MEGA is end-to-end encrypted — no direct URL; use the fetch-and-decrypt path.
-    let h = host.to_lowercase();
-    let u = url.to_lowercase();
-    if h.contains("mega") || u.contains("mega.nz") || u.contains("mega.co") {
-        return download_mega_and_place(app, cfg, &client, slug, url, subpath, dest_folder).await;
+/// A folder share that stopped at a password is kept for the retry; anything else is cleared.
+fn park_folder(slug: &str, e: anyhow::Error, root: PathBuf, work: &Path) -> anyhow::Error {
+    if is_locked(&e) {
+        lock_slot().insert(slug.to_string(), (root, work.to_path_buf()));
+    } else {
+        let _ = std::fs::remove_dir_all(work);
     }
-
-    emit(app, slug, "resolving", None, None);
-    match resolve_share(&client, url, host).await? {
-        Resolved::File(direct) => {
-            download_and_place(app, cfg, &client, slug, &direct, subpath, dest_folder).await
-        }
-        Resolved::Folder { name, files } => {
-            download_folder_and_place(app, cfg, &client, slug, &name, &files, subpath, dest_folder)
-                .await
-        }
-    }
+    e
 }
 
 /// Download one mod and install it.
@@ -342,8 +407,7 @@ async fn download_folder_and_place(
     std::fs::create_dir_all(&root)?;
 
     if let Err(e) = download_folder(app, client, slug, files, &root).await {
-        let _ = std::fs::remove_dir_all(&work);
-        return Err(e);
+        return Err(park_folder(slug, e, root, &work));
     }
     place_staged_named(app, cfg, slug, work, subpath, dest_folder, Packs::OfferFolder, name).await
 }
@@ -383,8 +447,7 @@ async fn extract_and_place_blocking(
             packs,
             password.as_deref(),
         );
-        let locked = |e: &anyhow::Error| e.downcast_ref::<crate::archive_guard::ZipLocked>().is_some();
-        if placed.as_ref().is_err_and(locked) {
+        if placed.as_ref().is_err_and(is_locked) {
             // A wrong password can leave half an archive staged; the next attempt starts clean.
             let _ = std::fs::remove_dir_all(work.join(STAGED_DIR));
             lock_slot().insert(slug, (archive, work));
@@ -852,7 +915,7 @@ async fn download_mega_folder_and_place(
     let staged = root.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _install_io = install_io_guard();
-        extract_nested(&staged)
+        extract_nested(&staged, None)
     })
         .await
         .map_err(|e| anyhow::anyhow!("install task failed: {e}"))??;
@@ -1998,7 +2061,7 @@ async fn download_folder(
     let into = into.to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
         let _install_io = install_io_guard();
-        extract_nested(&into)
+        extract_nested(&into, None)
     })
         .await
         .map_err(|e| anyhow::anyhow!("install task failed: {e}"))?
@@ -2043,8 +2106,9 @@ async fn fetch_file(
 /// A folder share is the author's "put these where they go" bundle, and a `ktm/250.rar`
 /// inside one is not a file to install — it is the mod, one level down. Extracted beside
 /// itself under its own name, so the tree ends up the shape the author laid out. One pass:
-/// what an archive unpacks to is its own business, not another layer to open.
-fn extract_nested(root: &Path) -> anyhow::Result<()> {
+/// what an archive unpacks to is its own business, not another layer to open. `password`
+/// unlocks encrypted zips; one that stops at a password stays for the retry.
+fn extract_nested(root: &Path, password: Option<&str>) -> anyhow::Result<()> {
     let archives: Vec<PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()
         .filter_map(|e| e.ok())
@@ -2058,8 +2122,20 @@ fn extract_nested(root: &Path) -> anyhow::Result<()> {
             continue;
         };
         let dest = parent.join(sanitize(&stem.to_string_lossy()));
+        let fresh = !dest.exists();
         std::fs::create_dir_all(&dest)?;
-        extract_archive(&archive, &dest)?;
+        let unpacked = match password {
+            Some(p) if has_ext(&archive, "zip") => {
+                extract_zip_from(File::open(&archive)?, &dest, &archive, Some(p))
+            }
+            _ => extract_archive(&archive, &dest),
+        };
+        if let Err(e) = unpacked {
+            if fresh {
+                let _ = std::fs::remove_dir_all(&dest);
+            }
+            return Err(e);
+        }
         let _ = std::fs::remove_file(&archive);
     }
     Ok(())
@@ -2364,16 +2440,16 @@ fn is_usable_filename(name: &str) -> bool {
 
 type Locked = std::collections::HashMap<String, (PathBuf, PathBuf)>;
 
-/// Downloads that stopped at a password, by slug: the archive and the staging folder it sits
-/// in. Held only while the app runs; after a restart the retry downloads it again.
+/// Downloads that stopped at a password, by slug: the archive (or a folder share's tree) and
+/// the staging folder it sits in. Held only while the app runs; after a restart the retry downloads it again.
 fn lock_slot() -> std::sync::MutexGuard<'static, Locked> {
     static LOCKED: std::sync::OnceLock<std::sync::Mutex<Locked>> = std::sync::OnceLock::new();
     LOCKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The parked download for `slug`, if its archive is still there.
+/// The parked download for `slug`, if it is still there.
 fn take_locked(slug: &str) -> Option<(PathBuf, PathBuf)> {
-    lock_slot().remove(slug).filter(|(archive, _)| archive.is_file())
+    lock_slot().remove(slug).filter(|(parked, _)| parked.exists())
 }
 
 pub(crate) fn extract_archive(archive: &Path, dest: &Path) -> anyhow::Result<()> {
@@ -3206,10 +3282,31 @@ mod tests {
         std::io::Write::write_all(&mut zip, b"engine").unwrap();
         zip.finish().unwrap();
 
-        extract_nested(&dir.join("root")).unwrap();
+        extract_nested(&dir.join("root"), None).unwrap();
         assert!(!zip_path.exists(), "the archive is consumed");
         assert!(dir.join("root/ktm/250/engine.scl").is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder share whose zip is encrypted keeps it, with nothing half-unpacked beside it,
+    /// until the password comes.
+    #[test]
+    fn a_folder_share_with_an_encrypted_zip_waits_for_its_password() {
+        let root = std::env::temp_dir().join(format!("frost-test-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let fixture: &[u8] = include_bytes!("../tests/fixtures/encrypted-aes.zip");
+        std::fs::write(root.join("track.zip"), fixture).unwrap();
+
+        let e = extract_nested(&root, None).unwrap_err();
+        assert!(is_locked(&e), "{e:#}");
+        assert!(root.join("track.zip").is_file());
+        assert!(!root.join("track").exists());
+
+        extract_nested(&root, Some("mxb26")).unwrap();
+        assert!(!root.join("track.zip").exists());
+        assert!(root.join("track/Locked Track/track.txt").is_file());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Install a real folder share as far as the review sheet, and report the rows.
@@ -3244,7 +3341,7 @@ mod tests {
                 let body = open_body(&client, &direct).await.unwrap().bytes().await.unwrap();
                 std::fs::write(&dest, &body).unwrap();
             }
-            extract_nested(&staged).unwrap();
+            extract_nested(&staged, None).unwrap();
 
             let mods = root.join("game");
             let plan = crate::dropzone::plan_folder(

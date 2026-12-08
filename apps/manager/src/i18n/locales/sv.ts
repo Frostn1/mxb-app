@@ -643,6 +643,7 @@ export const sv: Translation = {
   "modDetail.modFiles": "Ändra filer",
   "modDetail.loadFailed": "Kunde inte ladda den här mod",
   "modDetail.openOnSite": "Öppna på {{site}}",
+  "modDetail.authorHint": "{{author}}s profil på {{site}}",
   "modsVerify.shown": "Slutför kontrollen i fönstret ”Verifying access to {{site}}”.",
   "modsVerify.cleared": "{{site}} verifierad.",
   "modsVerify.dismissed": "Modsidor från {{site}} laddas inte. Försök igen för att kontrollera på nytt.",
