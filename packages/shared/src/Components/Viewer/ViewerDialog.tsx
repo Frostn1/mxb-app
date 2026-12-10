@@ -505,7 +505,7 @@ export function ViewerDialog({
               {/* The backend's own wording (`pkz::LOCKED_TO_ANOTHER_PLAYER`): the bike is sealed to
                   someone else's GUID, which is an answer, not a failure to explain. */}
               {modelErr?.includes("locked to another player") ? (
-                <span className="text-sm font-medium text-foreground">Locked to another player</span>
+                <span className="text-sm font-medium text-foreground">Locked to another rider</span>
               ) : (
                 <>
                   <span className="text-sm font-medium text-foreground">

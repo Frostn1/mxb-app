@@ -20,7 +20,7 @@ export default function Brand({ name }: { name: string }) {
       {ext.logo && (
         <img src={ext.logo} alt="" draggable={false} className="h-5 max-w-[120px] self-center object-contain" />
       )}
-      <span className="font-cond text-[16px] font-extrabold leading-none tracking-[-0.06em]">
+      <span className="season-hat font-cond text-[16px] font-extrabold leading-none tracking-[-0.06em]">
         {ext.wordmark ?? name}
       </span>
       {/* The byline is a link, and says so only on hover: a permanent underline in the title

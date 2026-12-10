@@ -446,13 +446,23 @@ pub const KNOWN: &[Known] = &[
         summary: "MXB Coach's in-game overlay.",
     },
     Known {
-        id: "frostfx",
-        name: "FrostFX",
+        id: "spectra",
+        name: "Spectra",
         author: "MXB App",
         mxbmods_slug: None,
-        dlo: &["frostfx.dlo"],
+        // frostfx.dlo is Spectra's old name; Spectra moves a leftover copy aside at its next start.
+        // fxmenu.dlo is the old Spectra menu; `migrate_fxmenu` replaces it.
+        dlo: &["spectra.dlo", "spectra_menu.dlo", "frostfx.dlo", "fxmenu.dlo"],
         stem_prefix: None,
-        owned: &["frostfx.ini", "frostfx.log"],
+        owned: &[
+            "spectra.ini",
+            "spectra.log",
+            "spectra_menu/",
+            "frostfx.dlo.old",
+            "frostfx.ini",
+            "frostfx.log",
+            "fxmenu/",
+        ],
         shared: NONE_STR,
         configs: NONE_CONFIG,
         keys: NONE_KEYS,
@@ -463,7 +473,7 @@ pub const KNOWN: &[Known] = &[
         note: Some("Managed by MXB App"),
         racing: Racing::AlwaysOn,
         category: "graphics",
-        summary: "FrostFX effects.",
+        summary: "Spectra lighting and post effects.",
     },
 ];
 
@@ -1488,6 +1498,32 @@ fn turn_off_covered(game: &Path, installed: &[Installed], records: &mut Records)
     done
 }
 
+/// Once the Spectra menu is installed under its new name, carry the player's menu settings and
+/// saved presets over from the old `fxmenu\` (never over ones already there) and return the old
+/// menu's files for the caller to bin. Leaves the old menu alone until then.
+fn migrate_fxmenu(plugins: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    if !find_case(plugins, "spectra_menu.dlo").is_file() {
+        return Ok(Vec::new());
+    }
+    let old = find_case(plugins, "fxmenu");
+    let new = find_case(plugins, "spectra_menu");
+    let presets = find_case(&old, "presets");
+    let mut copies = vec![(find_case(&old, "fxmenu.ini"), new.join("spectra_menu.ini"))];
+    for f in walk_files(&presets) {
+        copies.push((f.clone(), new.join("presets").join(f.strip_prefix(&presets)?)));
+    }
+    for (from, to) in copies {
+        if from.is_file() && !to.exists() {
+            fs::create_dir_all(to.parent().expect("under spectra_menu"))?;
+            fs::copy(&from, &to)?;
+        }
+    }
+    Ok([find_case(plugins, "fxmenu.dlo"), old]
+        .into_iter()
+        .filter(|p| p.exists())
+        .collect())
+}
+
 pub fn conflicts(
     installed: &[Installed],
     game_build: Option<&str>,
@@ -1548,15 +1584,17 @@ pub fn conflicts(
         })
     }
     for p in installed.iter().filter(|p| p.enabled) {
-        if p.files
-            .iter()
-            .filter(|file| {
-                Path::new(file)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dlo"))
-            })
-            .count()
-            > 1
+        // Ours ship more than one .dlo on purpose (Spectra and its menu, FrostMod and its session).
+        if p.kind == Kind::ThirdParty
+            && p.files
+                .iter()
+                .filter(|file| {
+                    Path::new(file)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("dlo"))
+                })
+                .count()
+                > 1
         {
             out.push(Conflict {
                 level: "error".into(),
@@ -1958,6 +1996,19 @@ fn local_view(app: &AppHandle) -> anyhow::Result<PluginsView> {
     let game = PathBuf::from(cfg.install_dir());
     let disabled = disabled_dir(&game);
     let docs = PathBuf::from(&cfg.mods_path);
+    // The game holds the old menu open, so this waits for a listing with the game closed.
+    if !crate::gameproc::is_game_running() {
+        match migrate_fxmenu(&game.join("plugins")) {
+            Ok(old) => {
+                for p in old {
+                    if let Err(e) = crate::trashbin::move_to_trash(&p) {
+                        log::warn!("[plugins] couldn't remove the old Spectra menu's {}: {e:#}", p.display());
+                    }
+                }
+            }
+            Err(e) => log::warn!("[plugins] couldn't carry the Spectra menu settings over: {e:#}"),
+        }
+    }
     let mut records = load_records(app);
     let mut installed = scan(&game, &disabled, &docs);
     let auto_off = turn_off_covered(&game, &installed, &mut records);
@@ -2577,6 +2628,28 @@ mod tests {
         assert_eq!(written, vec!["mxbmrp3.dlo", "mxbmrp3_data/a.fnt"]);
         assert_eq!(fs::read(dest.join("plugins/settings.ini")).unwrap(), b"mine");
         assert!(!dest.join("plugins/proxy64.dlo").exists(), "a stock name is never written");
+    }
+
+    #[test]
+    fn spectra_menu_takes_over_fxmenu_settings_and_presets() {
+        let g = tmp("fxmenu");
+        let plugins = g.join("plugins");
+        put(&g, "plugins/fxmenu.dlo");
+        put(&g, "plugins/fxmenu/fxmenu.ini");
+        put(&g, "plugins/fxmenu/presets/Mine.fxp");
+        put(&g, "plugins/fxmenu/presets/Both.fxp");
+        assert!(migrate_fxmenu(&plugins).unwrap().is_empty(), "old menu stays until the new one is in");
+        put(&g, "plugins/spectra_menu.dlo");
+        fs::create_dir_all(plugins.join("spectra_menu/presets")).unwrap();
+        fs::write(plugins.join("spectra_menu/presets/Both.fxp"), b"new").unwrap();
+        let old = migrate_fxmenu(&plugins).unwrap();
+        assert_eq!(old, vec![plugins.join("fxmenu.dlo"), plugins.join("fxmenu")]);
+        assert!(plugins.join("spectra_menu/spectra_menu.ini").is_file());
+        assert!(plugins.join("spectra_menu/presets/Mine.fxp").is_file());
+        assert_eq!(fs::read(plugins.join("spectra_menu/presets/Both.fxp")).unwrap(), b"new");
+        let v = scan(&g, &disabled_dir(&g), Path::new(""));
+        assert_eq!(v.iter().filter(|p| p.id == "spectra").count(), 1);
+        assert!(conflicts(&v, None, false).is_empty(), "the menu is not a second copy of Spectra");
     }
 
     #[test]

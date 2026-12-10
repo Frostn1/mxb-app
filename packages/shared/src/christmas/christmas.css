@@ -1,0 +1,52 @@
+/* Christmas, Dec 1 – Jan 6. `Components/Season/Season.tsx` sets `data-season` on <html> and draws
+   the snow; everything else is here. Plain CSS rather than utilities so MXB Servers, which is
+   built on mxbsecure-ui and not this package's Tailwind sources, gets the same look. */
+
+html[data-season="christmas"] {
+  --xmas-red: #d23a45;
+  --xmas-green: #3fa96b;
+}
+html.light[data-season="christmas"] {
+  --xmas-red: #b8222f;
+  --xmas-green: #1e7d47;
+}
+
+/* Only the one action and the active tab change colour; switches, sliders and pills keep the
+   colorway's. The hover and press weights are derived at :root, so they are restated here. */
+html[data-season="christmas"] button.bg-primary:not([role="switch"]) {
+  --primary: var(--xmas-red);
+  --primary-foreground: #ffffff;
+  --primary-hover: color-mix(in oklab, var(--primary) 86%, #fff 14%);
+  --primary-press: color-mix(in oklab, var(--primary) 88%, #000 12%);
+}
+html[data-season="christmas"] nav .bg-primary,
+html[data-season="christmas"] nav .border-primary {
+  --primary: var(--xmas-green);
+}
+
+/* The snow sits on <main>'s own ground: below its cards and lists, so it only shows in the gaps.
+   `isolation` makes <main> the stacking context the canvas's negative z-index stays inside. */
+main:has(> .season-snow) {
+  isolation: isolate;
+}
+.season-snow {
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* A hat on the wordmark's first letter. A pseudo-element, so it never takes a click or a drag. */
+html[data-season="christmas"] .season-hat {
+  position: relative;
+}
+html[data-season="christmas"] .season-hat::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: -10px;
+  width: 17px;
+  height: 14px;
+  background: url("./hat.svg") no-repeat center / contain;
+  transform: rotate(-16deg);
+  pointer-events: none;
+}

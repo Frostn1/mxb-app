@@ -34,6 +34,7 @@ import PetCorner from "./Components/Pet/PetCorner";
 import UpdateBanner from "./Components/UpdateBanner/UpdateBanner";
 import type { Config, GameId, GameInfo } from "@frost/shared/types";
 import { invoke } from "@tauri-apps/api/core";
+import Season from "@frost/shared/Components/Season/Season";
 
 const App = () => {
   const { t } = useI18n();
@@ -195,6 +196,7 @@ const App = () => {
                   the full rail in place of this as soon as it mounts. */}
               {!ready && <MiniRail />}
               <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
+                <Season />
                 {ready && (
                   // The provider wraps *both* branches, not just the dashboard: the setup
                   // screen carries the game switcher, and someone who switched to a game

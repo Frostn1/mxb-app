@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import Brand from "./Brand";
+import { CarolButton } from "../Season/Season";
 import WindowControls, { IS_MAC, type WindowLabels } from "./WindowControls";
 
 export interface AppBarTab {
@@ -86,6 +87,7 @@ export default function AppBar({
       <div data-tauri-drag-region className="h-full flex-1" />
 
       <div className="flex items-center gap-1 text-muted-foreground">
+        <CarolButton />
         {right}
         {onSettings && (
           <button

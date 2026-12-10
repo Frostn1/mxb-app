@@ -9,6 +9,7 @@
    error from tsc, eslint or the build. */
 @import "tw-animate-css";
 @import "./fonts.css";
+@import "./christmas/christmas.css";
 @source "./**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
