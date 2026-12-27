@@ -635,11 +635,12 @@ export function steamLinkStatus(): Promise<string | null> {
 }
 
 /** Why secured files on disk stayed locked or out of the game, when the player can fix it
- *  here: `enroll` (no invite code yet), `steam` (no Steam account linked) or `frostmod`
+ *  here: `enroll` (no invite code yet), `steam` (no Steam account linked), `rental-ended`,
+ *  `rental-offline` (a rented mod's key ran out with no internet to renew it) or `frostmod`
  *  (FrostMod isn't running in the game, so secured paints, gear and bikes can't be added to
  *  the game's lists after it starts). */
 export interface MxbsecureBlocked {
-  reason: "enroll" | "steam" | "frostmod";
+  reason: "enroll" | "steam" | "frostmod" | "rental-ended" | "rental-offline";
   count: number;
 }
 

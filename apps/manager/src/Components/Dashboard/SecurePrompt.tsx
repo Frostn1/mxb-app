@@ -51,6 +51,14 @@ export default function SecurePrompt({
         });
         return;
       }
+      if (reason === "rental-ended" || reason === "rental-offline") {
+        const ended = reason === "rental-ended";
+        toast.info(t(ended ? "secure.promptRentalEndedTitle" : "secure.promptRentalOfflineTitle", { count }), {
+          description: t(ended ? "secure.promptRentalEnded" : "secure.promptRentalOffline"),
+          duration: 30_000,
+        });
+        return;
+      }
       const steam = reason === "steam";
       toast.info(t("secure.promptTitle", { count }), {
         description: t(steam ? "secure.promptSteam" : "secure.promptEnroll"),

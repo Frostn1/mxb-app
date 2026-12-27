@@ -39,6 +39,7 @@ pub mod gamesdk;
 pub mod gate;
 pub mod geomfallback;
 pub mod gfxedit;
+pub mod gripliner;
 pub mod heightfield;
 pub mod keylease;
 pub mod linkwalk;

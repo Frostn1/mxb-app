@@ -216,6 +216,51 @@ pub fn repair_install(
     InstallRepair::Cleared { from: saved, why }
 }
 
+/// Whether `dir` sits in a Steam library (`…\steamapps\common\…`). Nothing else puts a game
+/// there, and it is what makes the app's Play hand the launch to Steam.
+fn in_steam_library(dir: &Path) -> bool {
+    dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case("steamapps"))
+}
+
+/// A saved install that holds the executable but is not the copy Steam starts.
+///
+/// Play on a Steam copy asks Steam to start the game (`steam://rungameid`), and Steam starts
+/// the copy its app manifest names, wherever the saved folder points. A player with a second
+/// copy — the game reinstalled into another library, the old folder left on disk with
+/// `mxbikes.exe` still in it — had the plugin put into the old copy's `plugins` folder on every
+/// pass while the game ran from the other one, so Game Integration never loaded and nothing
+/// said why. `steam_copy` is [`crate::config::steam_manifest_install`], passed in for tests.
+///
+/// Only a saved folder inside a Steam library is checked: a standalone copy isn't started
+/// through Steam, so Steam's copy says nothing about it.
+pub fn repair_leftover_steam_copy(
+    cfg: &mut AppConfig,
+    steam_copy: impl FnOnce() -> Option<String>,
+) -> InstallRepair {
+    let game = cfg.game();
+    let saved = cfg.game_path.trim().to_string();
+    let saved_path = Path::new(&saved);
+    if saved.is_empty() || !in_steam_library(saved_path) || !has_exe(saved_path, game) {
+        return InstallRepair::Fine;
+    }
+    let Some(steam) = steam_copy().map(PathBuf::from).filter(|d| has_exe(d, game)) else {
+        return InstallRepair::Fine;
+    };
+    if same_folder(&steam, saved_path) {
+        return InstallRepair::Fine;
+    }
+    let to = steam.to_string_lossy().into_owned();
+    cfg.game_path = to.clone();
+    InstallRepair::Fixed {
+        why: format!(
+            "Steam starts the copy in {to}; {saved} is a second copy it doesn't run, so \
+             nothing in its plugins folder was ever loaded"
+        ),
+        from: saved,
+        to,
+    }
+}
+
 /// What [`repair_user_folder`] did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UserRepair {
@@ -368,6 +413,9 @@ pub fn repair(cfg: &mut AppConfig, fill_blank: bool) -> Repair {
             why: "the install folder had been entered as the mods folder".into(),
         };
     }
+    if install == InstallRepair::Fine {
+        install = repair_leftover_steam_copy(cfg, || crate::config::steam_manifest_install(game));
+    }
     Repair { install, user }
 }
 
@@ -486,6 +534,60 @@ mod tests {
         cfg.game_path = empty.to_string_lossy().into_owned();
         let fix = repair_install(&mut cfg, &[], true, || Some(found.clone()));
         assert!(matches!(fix, InstallRepair::Fixed { .. }), "{fix:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The reported case: the game reinstalled into Steam's default library, the old copy left on E:
+    /// with `mxbikes.exe` in it. The saved E: folder passed every check, Play asked Steam to
+    /// start the game, Steam started the C: copy, and the plugin sat in E:\…\plugins unread.
+    /// The saved folder moves to the copy Steam starts, and the old one is reported as replaced
+    /// so the plugin is taken back out of it.
+    #[test]
+    fn a_leftover_steam_copy_gives_way_to_the_copy_steam_starts() {
+        let root = scratch("leftover");
+        let old = install_at(&root.join("E"));
+        let steam_dir = root.join("C").join("Steam").join("steamapps").join("common").join("MX Bikes");
+        std::fs::create_dir_all(&steam_dir).unwrap();
+        std::fs::write(steam_dir.join("mxbikes.exe"), b"MZ").unwrap();
+        let mut cfg = AppConfig { game_path: old.to_string_lossy().into_owned(), ..Default::default() };
+
+        // The saved folder is a valid install, so the old check calls it fine...
+        assert_eq!(repair_install(&mut cfg, &[], true, || panic!("not asked")), InstallRepair::Fine);
+        // ...but Steam runs the other copy.
+        let steam = steam_dir.to_string_lossy().into_owned();
+        let fix = repair_leftover_steam_copy(&mut cfg, || Some(steam.clone()));
+        assert!(matches!(&fix, InstallRepair::Fixed { to, .. } if *to == steam), "{fix:?}");
+        assert_eq!(fix.replaced(), Some(old.to_string_lossy().as_ref()));
+        assert_eq!(cfg.game_path, steam);
+
+        // Once it points at Steam's copy there is nothing more to do.
+        assert_eq!(repair_leftover_steam_copy(&mut cfg, || Some(steam.clone())), InstallRepair::Fine);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// No manifest copy, one without the exe, or a standalone (non-Steam) install: left alone.
+    #[test]
+    fn a_saved_install_is_kept_when_steam_names_no_other_copy() {
+        let root = scratch("leftover-keep");
+        let saved = install_at(&root);
+        let saved_s = saved.to_string_lossy().into_owned();
+        let mut cfg = AppConfig { game_path: saved_s.clone(), ..Default::default() };
+        assert_eq!(repair_leftover_steam_copy(&mut cfg, || None), InstallRepair::Fine);
+        let hollow = root.join("Other").join("steamapps").join("common").join("MX Bikes");
+        std::fs::create_dir_all(&hollow).unwrap();
+        let hollow_s = hollow.to_string_lossy().into_owned();
+        assert_eq!(repair_leftover_steam_copy(&mut cfg, || Some(hollow_s.clone())), InstallRepair::Fine);
+        assert_eq!(cfg.game_path, saved_s);
+
+        // A standalone copy isn't started through Steam: Steam's copy says nothing about it.
+        let standalone = root.join("Games").join("MX Bikes");
+        std::fs::create_dir_all(&standalone).unwrap();
+        std::fs::write(standalone.join("mxbikes.exe"), b"MZ").unwrap();
+        cfg.game_path = standalone.to_string_lossy().into_owned();
+        assert_eq!(
+            repair_leftover_steam_copy(&mut cfg, || panic!("a standalone copy never asks Steam")),
+            InstallRepair::Fine
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

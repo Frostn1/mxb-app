@@ -742,6 +742,7 @@ function PluginPage({
         </div>
       </div>
 
+      {view.gameRunning && <p className="text-[12.5px] text-warning">{t("gamePlugins.closeGame")}</p>}
       {notices.map((c) => (
         <p key={c.message} className={cn("text-[12.5px]", c.level === "error" ? "text-destructive" : c.level === "warning" ? "text-warning" : "text-muted-foreground")}>
           {c.message}

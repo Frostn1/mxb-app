@@ -339,22 +339,45 @@ pub fn read_fields(text: &str) -> BTreeMap<String, String> {
 /// animated a lever doesn't start because the main model's lever moved.
 pub fn apply(text: &str, edits: &[(String, String)]) -> Result<String, String> {
     let mut doc = Doc::parse(text);
+    // A whole grip the file doesn't have yet goes in the way Add grips puts it, both copies.
+    for grip in GRIPS {
+        let whole = ["x", "y", "z"]
+            .iter()
+            .all(|k| edits.iter().any(|(path, _)| *path == format!("steer/{grip}/pos/{k}")));
+        if whole && grip_at(&doc, "", grip).is_none() {
+            add_grip(&mut doc, grip)?;
+        }
+    }
     for (path, value) in edits {
         let path = path.trim_matches('/');
         if path.starts_with("cockpit/") || !FIELDS.iter().any(|f| f.eq_ignore_ascii_case(path)) {
             return Err(format!("{path} isn't an editable gfx.cfg field"));
         }
-        doc.set(path, value)?;
         let c = format!("cockpit/{path}");
+        // A first-person grip the modder set apart from the main one keeps that offset.
+        let number = |p: &str| doc.get(p).and_then(|v| v.trim().parse::<f64>().ok());
+        let grip_pos = GRIPS.iter().any(|g| path.starts_with(&format!("steer/{g}/pos/")));
+        let cockpit = match (grip_pos, number(path), number(&c), value.trim().parse::<f64>()) {
+            (true, Some(main), Some(own), Ok(v)) if (own - main).abs() > 1e-9 => {
+                format!("{}", ((v + own - main) * 10_000.0).round() / 10_000.0)
+            }
+            _ => value.clone(),
+        };
+        doc.set(path, value)?;
         let feature: Vec<&str> = path.split('/').take(2).collect();
         if doc.get(&c).is_some() || doc.has_block(&format!("cockpit/{}", feature.join("/"))) {
-            doc.set(&c, value)?;
+            doc.set(&c, &cockpit)?;
         }
         if matches!(path, "chassis/chain/engine/x" | "chassis/chain/engine/y" | "chassis/chain/engine/z") {
             // The game follows link_obj over explicit coordinates, so an engine edit makes
             // both rendered copies explicit before FrostMod reloads the model.
             doc.remove("chassis/chain/engine/link_obj");
             doc.remove("cockpit/chassis/chain/engine/link_obj");
+        }
+        if let Some(grip) = GRIPS.into_iter().find(|g| path.starts_with(&format!("steer/{g}/pos/"))) {
+            // The same for a grip: linked to a node, the game doesn't use `pos`.
+            doc.remove(&format!("steer/{grip}/link_obj"));
+            doc.remove(&format!("cockpit/steer/{grip}/link_obj"));
         }
     }
     Ok(doc.text)
@@ -403,30 +426,34 @@ pub fn grip_proposal(text: &str, grip: &str) -> [f64; 3] {
 /// part without its model would break the first-person view.
 pub fn add_grips(text: &str) -> Result<String, String> {
     let mut doc = Doc::parse(text);
-    let cockpit = doc.has_block("cockpit/steer");
     for grip in GRIPS {
-        let main_set = grip_at(&doc, "", grip).is_some();
-        let cockpit_set = !cockpit || grip_at(&doc, "cockpit/", grip).is_some();
-        if main_set && cockpit_set {
-            continue;
-        }
-        // The main copy if it has one, so the first-person copy follows what the bike shows.
-        let at = grip_at(&doc, "", grip).unwrap_or_else(|| grip_proposal(doc.text(), grip));
-        let prefixes: &[&str] = match (main_set, cockpit_set) {
-            (false, false) => &["", "cockpit/"],
-            (false, true) => &[""],
-            _ => &["cockpit/"],
-        };
-        for prefix in prefixes {
-            if doc.get(&format!("{prefix}steer/{grip}/type")).is_none() {
-                doc.set(&format!("{prefix}steer/{grip}/type"), "1")?;
-            }
-            for (k, v) in ["x", "y", "z"].iter().zip(at) {
-                doc.set(&format!("{prefix}steer/{grip}/pos/{k}"), &mm(v))?;
-            }
-        }
+        add_grip(&mut doc, grip)?;
     }
     Ok(doc.text)
+}
+
+/// [`add_grips`] for one of them.
+fn add_grip(doc: &mut Doc, grip: &str) -> Result<(), String> {
+    let cockpit = doc.has_block("cockpit/steer");
+    let main_set = grip_at(doc, "", grip).is_some();
+    let cockpit_set = !cockpit || grip_at(doc, "cockpit/", grip).is_some();
+    // The main copy if it has one, so the first-person copy follows what the bike shows.
+    let at = grip_at(doc, "", grip).unwrap_or_else(|| grip_proposal(doc.text(), grip));
+    let prefixes: &[&str] = match (main_set, cockpit_set) {
+        (true, true) => &[],
+        (false, false) => &["", "cockpit/"],
+        (false, true) => &[""],
+        (true, false) => &["cockpit/"],
+    };
+    for prefix in prefixes {
+        if doc.get(&format!("{prefix}steer/{grip}/type")).is_none() {
+            doc.set(&format!("{prefix}steer/{grip}/type"), "1")?;
+        }
+        for (k, v) in ["x", "y", "z"].iter().zip(at) {
+            doc.set(&format!("{prefix}steer/{grip}/pos/{k}"), &mm(v))?;
+        }
+    }
+    Ok(())
 }
 
 /// `chassis/chain/pos` on every stock bike (KTM, Yamaha, the OEM packs): a vector along the
@@ -560,6 +587,14 @@ mod tests {
     #[test]
     fn writing_the_same_value_changes_nothing() {
         assert_eq!(edit(KTM, &[("steer/leftgrip/pos/x", "-0.33"), ("chassis/exhaust/pos/y", "0.9")]), KTM);
+    }
+
+    #[test]
+    fn a_first_person_grip_set_apart_keeps_its_offset() {
+        let src = KTM.replacen("\t\t\t\tz = -0.025", "\t\t\t\tz = -0.015", 1);
+        let doc = Doc::parse(&edit(&src, &[("steer/leftgrip/pos/z", "-0.033")]));
+        assert_eq!(doc.get("steer/leftgrip/pos/z"), Some("-0.033"));
+        assert_eq!(doc.get("cockpit/steer/leftgrip/pos/z"), Some("-0.023"));
     }
 
     #[test]
@@ -761,6 +796,41 @@ mod tests {
         let d = Doc::parse(&out);
         assert_eq!(d.get("cockpit/steer/leftgrip/pos/x"), Some("-0.33"));
         assert_eq!(d.get("cockpit/steer/rightgrip/pos/y"), Some("0.22"));
+    }
+
+    /// Auto-align's edits: every x, y and z of both grips.
+    fn aligned(text: &str) -> String {
+        edit(text, &[
+            ("steer/leftgrip/pos/x", "-0.341"),
+            ("steer/leftgrip/pos/y", "0.254"),
+            ("steer/leftgrip/pos/z", "-0.031"),
+            ("steer/rightgrip/pos/x", "0.341"),
+            ("steer/rightgrip/pos/y", "0.254"),
+            ("steer/rightgrip/pos/z", "-0.031"),
+        ])
+    }
+
+    #[test]
+    fn aligned_grips_a_file_does_not_set_are_added_whole() {
+        let doc = Doc::parse(&aligned(&ktm_without_grips()));
+        for p in ["", "cockpit/"] {
+            for (g, x) in [("leftgrip", "-0.341"), ("rightgrip", "0.341")] {
+                assert_eq!(doc.get(&format!("{p}steer/{g}/type")), Some("1"));
+                assert_eq!(doc.get(&format!("{p}steer/{g}/pos/x")), Some(x));
+                assert_eq!(doc.get(&format!("{p}steer/{g}/pos/y")), Some("0.254"));
+            }
+        }
+        // On a file that has them, only the numbers change.
+        let out = aligned(KTM);
+        assert_eq!(out.lines().count(), KTM.lines().count());
+        assert_eq!(out.matches("0.254").count(), 4);
+    }
+
+    #[test]
+    fn aligned_grips_stop_following_a_node() {
+        let linked = KTM.replace("leftgrip\n\t{\n\t\ttype = 1", "leftgrip\n\t{\n\t\tlink_obj = grip_l\n\t\ttype = 1");
+        assert_ne!(linked, KTM);
+        assert_eq!(aligned(&linked), aligned(KTM));
     }
 
     #[test]

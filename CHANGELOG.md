@@ -1,5 +1,50 @@
 # Changelog
 
+> **Release tags in the public repo.** Until v0.20.35 the public Frostn1/mxb-app was synced by
+> hand, so its tags v0.20.12 to v0.20.35 all point at one commit, the 22 Nov 2026 sync
+> (`32b7c20b`), and v0.20.11 points at the same commit as v0.20.10 (`67ada637`, 18 Oct 2026).
+> None of those tags holds its own release's source. They stay where they are: tags are never
+> moved and the history is never rewritten. Since v0.20.36-beta.3 every release is synced as a
+> commit of its own, and its tag points at that release's source.
+
+## 2026-12-21
+
+### Added
+- **Animated paints for Animate, $1 each (control plane).** `GET /v1/web/paints`, `POST /v1/web/paints/checkout` and `GET /v1/web/paints/download` sell one paint (paint, bike, race number, font) for a GUID that already has Animate, and deliver it as `mods/bikes/<bike>/paints/<Paint>_<number>.pnt` to the buyer only. Orders are `animate_copies` rows with `item = 'paint'` (migration 0104); off until `MXB_PAINT_SHOP` is set.
+- **Animated paint builder (control plane).** `buildPaint` makes one order's MX Bikes animated paint in the Worker: the buyer's race number (1 to 3 digits, block/italic/stencil/script) is baked into the design's Lottie as glyph outlines and onto the still, and the paint is packed as frostmod's `lottiepnt.py` does (byte-identical texture on a golden test). First template: KTM 450.
+
+### Changed
+- **Paint sale wired to the paint builder (control plane).** A paid paint's download is now the real numbered `.pnt`, built from `apps/paints/<paint>/<bike>/` and `apps/paints/fonts/<font>.ttf` in `ASSET_LOCKED` by `loadTemplate`/`loadFont`, and installed in the bike's game folder (`mods/bikes/<folder>/paints/`). `catalog.json` drops its per-bike `templates` paths and `fonts` map; a bike is offered only when it has a template.
+
+## 2026-12-23 — fbx3edf v0.6.16
+
+### Added
+- **Auto-line hands.** In the GFX tab, under Grips, the button finds both grips on the model and puts the rider's hands on them, left and right mirrored. Grips that already sit on the bars stay as they are. When it can't place them well it fills nothing and says why. Nothing is written until you save. Grips linked to a part turn into numbers on Save, and the hands move the next time MX Bikes starts.
+
+### Changed
+- **Line up no longer asks which bike the model was built on.** Pick the bike you want and fbx3edf works out from the FBX where each part goes. If it can't tell, nothing is moved and the results say why. The Built on picker is gone, and so is `--built-on` on the command line.
+- **Textures pack tighter.** The .edf usually comes out a bit smaller, with the same pixels. Converting takes a few seconds longer on a swap with many textures.
+
+### Fixed
+- **Line up left every part in place on real swaps.** With Built on at its default, a swap made for one bike and lined up on another came out unmoved. Its parts now move to the bike you picked.
+
+## 2026-12-19 — fbx3edf v0.6.15
+
+### Added
+- **Use your own .shd.** Under Make missing .shd, **Use .shd** picks a .shd of yours. Every .shd fbx3edf writes then takes that file's blocks and values (shininess, reflection, envmap, repetitions), with each material's own bump, specular and reflection maps where your file had its map lines. The pick is kept and used by Convert and Many bikes until you press X to go back to the default. If the file is gone, the default is used and fbx3edf says so under the picker and in the model's notes.
+
+## 2026-12-19 — fbx3edf v0.6.14
+
+### Added
+- **Dirt styles, picked by look.** Dirt has a Style picker with a thumbnail of each style, made with your amount, colour, clumps and wash: **Flat splash** (the new default) and **Caked** (the look up to 0.6.13). Your pick is kept like the other Dirt settings. On the command line: `--dirt-style flat|caked`.
+- **Built on, for Line up across bikes.** Next to Line up on, pick the bike the model was made on, and each part (frame, steer and forks, swingarm) moves from that bike's mounts to the Line up bike's, so a model made on one make fits another. The default, Already lined up, leaves a lined-up model where it is. On the command line: `--built-on BIKE` with `--line-up BIKE`.
+- **Each bike keeps its own output folder.** The folder you save to is remembered for the folder the FBX is in, so adding an FBX from that folder again switches Save to back to it.
+- **A Christmas look** from Dec 1 to Jan 6: snow, a red Convert button and a hat on the name.
+
+### Changed
+- **The bigger mud spots are flat splashes now.** Testers said the big spots looked 3D, not like real dirt. In the Flat splash style a clump is an irregular blot with droplets and thin streaks thrown round it, soft at the edge, one plain colour that varies a little from splash to splash, with no painted light, shadow or wet core. The caked coat where the roost gathers mud is flat too. Frame 2 is still frame 1 plus more mud, and frame 3 frame 2 plus more. Caked is the old look, byte for byte.
+- **Line up keeps the bars on the forks.** The steer and the forks are fitted as one piece, so they always get the same move. A part whose shape doesn't match the target's (under 65% within 1 cm) is left where it was converted, and the results say so.
+
 ## 2026-12-07 — fbx3edf v0.6.13
 
 ### Fixed

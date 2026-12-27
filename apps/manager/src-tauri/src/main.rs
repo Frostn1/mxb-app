@@ -2146,6 +2146,9 @@ fn mxbsecure_install_info(app: tauri::AppHandle, blob_path: String) -> Result<Se
 /// The seal is refused rather than downgraded: `seal_key_to_identity` returns `None` in a
 /// release build if it could not machine-bind, and we surface that as an error and write
 /// nothing — so a copiable, identity-only `.mxbkey` is never left on disk.
+///
+/// `rental` seals a key that ends (`mxbsecure::seal_rental_key`). It gets no vault copy: the vault
+/// would put an ended key back, or one from before the clock it was last held to.
 #[cfg(mxbsecure)]
 async fn provision_and_record(
     app: &tauri::AppHandle,
@@ -2153,20 +2156,28 @@ async fn provision_and_record(
     asset_id: &str,
     content_key: &[u8; 32],
     secret: &[u8],
+    rental: Option<&mxbsecure::RentalTimes>,
 ) -> Result<SecureProvisionOutcome, String> {
     let steam_id = steamid::current_steam_id64()
         .ok_or("couldn't read your Steam ID — is Steam installed and signed in?")?;
     // Bind to this machine (DPAPI) as well as the identity. None = couldn't machine-protect;
     // fail loudly rather than storing a portable key.
-    let sealed = mxbsecure::seal_key_to_identity(content_key, &steam_id, "", secret, true)
-        .ok_or("couldn't machine-protect this key on this device — nothing was stored")?;
+    let sealed = match rental {
+        Some(times) => mxbsecure::seal_rental_key(content_key, &steam_id, secret, times),
+        None => mxbsecure::seal_key_to_identity(content_key, &steam_id, "", secret, true),
+    }
+    .ok_or("couldn't machine-protect this key on this device — nothing was stored")?;
     // The key file the app writes: `X.mxbsecure` → `X.mxbsecurekey` (older blobs kept a
     // `.mxbkey` sibling; discovery still reads those).
     let out = std::path::PathBuf::from(secure_launch::key_path_for(blob_path));
     tokio::fs::write(&out, &sealed).await.map_err(|e| format!("write key: {e}"))?;
     // And a copy in the app's own data dir, so deleting the file beside the blob — a tidy-up,
     // an unzip over the top, a moved folder — costs a file copy to undo instead of a re-grant.
-    secure_launch::vault_store(app, &steam_id, asset_id, &sealed);
+    if rental.is_some() {
+        secure_launch::vault_remove(app, &steam_id, asset_id);
+    } else {
+        secure_launch::vault_store(app, &steam_id, asset_id, &sealed);
+    }
 
     // Remember the mapping so the app can arm this asset — write the manifest and inject the
     // DLL — the next time the game starts. The game name is the file the engine will ask for:
@@ -2336,8 +2347,9 @@ async fn unlock_one(
 
     // Already unlocked? A key beside it that opens for the live Steam ID means we're done — and
     // one that is only in the vault is restored here, so a deleted key never reaches the server.
+    // A rental's key goes on to the grant while it still opens, once it is due for the next one.
     if let Some(id) = steamid::current_steam_id64() {
-        if restore_key_from_vault(app, blob_path, &id) {
+        if !rental_due(blob_path, &id) && restore_key_from_vault(app, blob_path, &id) {
             return Ok(SecureProvisionOutcome {
                 mxbkey_path: secure_launch::existing_key_path(blob_path)
                     .unwrap_or_else(|| secure_launch::key_path_for(blob_path)),
@@ -2359,7 +2371,7 @@ async fn unlock_one(
     let resp = reqwest::Client::new()
         .post(format!("{}/v1/keys/grant", crate::paintsync::control_plane()))
         .bearer_auth(&cp_token)
-        .json(&serde_json::json!({ "assetId": asset_id, "sessionId": session, "blobSha256": blob_sha256 }))
+        .json(&serde_json::json!({ "assetId": asset_id, "sessionId": session, "blobSha256": blob_sha256, "rentalKeys": 1 }))
         .send()
         .await
         .map_err(|e| format!("couldn't reach the control plane: {e}"))?;
@@ -2382,6 +2394,15 @@ async fn unlock_one(
         content_key: String,
         #[serde(rename = "provisionSecret")]
         provision_secret: Option<String>,
+        rental: Option<Rental>,
+    }
+    /// When a rental and this key for it end, by the server's clock.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Rental {
+        now: i64,
+        key_ends_at: i64,
+        ends_at: i64,
     }
     let grant: Grant = resp.json().await.map_err(|e| format!("bad grant response: {e}"))?;
     let content_key =
@@ -2391,7 +2412,29 @@ async fn unlock_one(
         None => Vec::new(),
     };
 
-    provision_and_record(app, blob_path, &asset_id, &content_key, &secret).await
+    let rental = match grant.rental {
+        Some(r) => Some(
+            mxbsecure::rental_times(r.now, r.key_ends_at, r.ends_at, ledger::now_ms() as i64)
+                .ok_or("the rental's end makes no sense")?,
+        ),
+        None => None,
+    };
+
+    provision_and_record(app, blob_path, &asset_id, &content_key, &secret, rental.as_ref()).await
+}
+
+/// The key file beside `blob_path` when it is a rental's.
+#[cfg(mxbsecure)]
+fn rental_key_beside(blob_path: &str) -> Option<Vec<u8>> {
+    let sealed = std::fs::read(secure_launch::existing_key_path(blob_path)?).ok()?;
+    mxbsecure::is_rental_key(&sealed).then_some(sealed)
+}
+
+/// Whether the key beside `blob_path` is this account's for a rental, and ended or past half its
+/// life: time to ask for the next one.
+#[cfg(mxbsecure)]
+fn rental_due(blob_path: &str, steam_id: &str) -> bool {
+    rental_key_beside(blob_path).is_some_and(|sealed| mxbsecure::rental_key_due(&sealed, steam_id))
 }
 
 /// Whether a `.mxbkey` beside `blob_path` already opens for `steam_id` — i.e. it's unlocked on
@@ -2463,6 +2506,9 @@ fn vault_backfill(app: &tauri::AppHandle, blob_path: &str, steam_id: &str) {
     else {
         return;
     };
+    if mxbsecure::is_rental_key(&sealed) {
+        return; // see `provision_and_record`
+    }
     secure_launch::vault_store(app, steam_id, &asset_id, &sealed);
 }
 
@@ -2496,6 +2542,8 @@ struct AssetStatus {
     /// infer from a missing field.
     #[serde(default)]
     revoked: bool,
+    /// Only for a rental: when it ends, in ms.
+    ends_at: Option<i64>,
 }
 
 /// The whole answer to one `/v1/assets/status` call: the Steam ID the control plane made the
@@ -2648,6 +2696,10 @@ pub(crate) async fn revoke_sweep(app: &tauri::AppHandle, force: bool) -> RevokeO
         if !status.revoked {
             continue;
         }
+        // A rental that ends while its mod is being played stays until the game closes.
+        if status.ends_at.is_some() && gameproc::is_game_running() {
+            continue;
+        }
         // Both copies, or the next pass simply restores from the vault and nothing changed.
         let beside = secure_launch::remove_key_beside(&blob);
         let vaulted = secure_launch::vault_remove(app, &live, &asset_id);
@@ -2683,6 +2735,13 @@ fn watch_lease(app: &tauri::AppHandle) {
             if secure_launch::renew_lease(&app, false).await == mxb_core::keylease::Renewal::Blocked {
                 revoke_sweep(&app, true).await;
                 secure_launch::refresh_after_change(&app).await;
+            }
+            // A rental's key lasts a day and is due after half of it, so with the app open the
+            // game always starts on one that is good.
+            let due = steamid::current_steam_id64()
+                .is_some_and(|id| secure_launch::scan_blobs(&app).iter().any(|b| rental_due(b, &id)));
+            if due {
+                auto_unlock_now(&app, true).await;
             }
             tokio::time::sleep(mxb_core::keylease::CHECK_EVERY).await;
         }
@@ -2731,7 +2790,9 @@ async fn mxbsecure_auto_unlock(app: tauri::AppHandle, force: Option<bool>) -> Re
 }
 
 /// Why secured files on disk stayed locked, when the player can fix it from the app: `"steam"`
-/// (no Steam account linked, or no account yet — sign-in claims one). The UI says it once a run.
+/// (no Steam account linked, or no account yet — sign-in claims one), `"rental-ended"`, or
+/// `"rental-offline"` (a rented file's key ran out and there was no internet to get the next one
+/// with). The UI says it once a run.
 #[cfg(mxbsecure)]
 #[derive(Clone, serde::Serialize)]
 struct SecureBlocked {
@@ -2772,7 +2833,7 @@ pub(crate) async fn auto_unlock_now(app: &tauri::AppHandle, force: bool) -> usiz
         // A key we just deleted leaves the blob "locked", and asking the grant for it again
         // would only earn a 403 — it is revoked, that is the point.
         .filter(|b| !taken_back.blobs.contains(b))
-        .filter(|b| !live.as_deref().is_some_and(|id| has_valid_key(b, id)))
+        .filter(|b| !live.as_deref().is_some_and(|id| has_valid_key(b, id) && !rental_due(b, id)))
         .collect();
     let cfg = config::load_or_detect(app).unwrap_or_default();
     if cfg.cp_token.trim().is_empty() {
@@ -2785,8 +2846,12 @@ pub(crate) async fn auto_unlock_now(app: &tauri::AppHandle, force: bool) -> usiz
     }
     let mut unlocked = 0usize;
     let mut needs_steam = 0usize;
+    let mut rentals_ended = 0usize;
+    let mut rentals_offline = 0usize;
     for blob in locked {
-        if let Some(id) = &live {
+        // Asked for again only because it is a rental's: nothing the player would notice.
+        let still_open = live.as_deref().is_some_and(|id| has_valid_key(&blob, id));
+        if let Some(id) = live.as_ref().filter(|_| !still_open) {
             // A key that is simply missing (or no longer opens) is put back from the vault
             // here, offline — only a blob with no local key at all goes on to ask the server.
             if restore_key_from_vault(app, &blob, id) {
@@ -2798,8 +2863,20 @@ pub(crate) async fn auto_unlock_now(app: &tauri::AppHandle, force: bool) -> usiz
             }
         }
         match unlock_one(app, &blob).await {
+            Ok(_) if still_open => {}
             Ok(_) => unlocked += 1,
             Err(e) => {
+                if !still_open && rental_key_beside(&blob).is_some() {
+                    if e.starts_with("couldn't reach") {
+                        rentals_offline += 1;
+                    } else if e.ends_with("rental ended") && !gameproc::is_game_running() {
+                        // The spent key goes with the news, so it is said once. Not under a
+                        // running game, which may still be playing on it.
+                        rentals_ended += 1;
+                        secure_launch::remove_key_beside(&blob);
+                        secure_launch::forget_asset(app, &blob);
+                    }
+                }
                 // The grant's refusal for an account with no Steam ID behind it.
                 if e.contains("no Steam account linked") {
                     needs_steam += 1;
@@ -2811,6 +2888,11 @@ pub(crate) async fn auto_unlock_now(app: &tauri::AppHandle, force: bool) -> usiz
     if needs_steam > 0 {
         let blocked = SecureBlocked { reason: "steam", count: needs_steam };
         let _ = app.emit("mxbsecure-blocked", blocked);
+    }
+    for (reason, count) in [("rental-ended", rentals_ended), ("rental-offline", rentals_offline)] {
+        if count > 0 {
+            let _ = app.emit("mxbsecure-blocked", SecureBlocked { reason, count });
+        }
     }
     if unlocked > 0 {
         secure_launch::refresh_after_change(app).await;

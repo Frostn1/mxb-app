@@ -11,9 +11,10 @@
 //!  - `signin` — a Steam sign-in is required first. Honest: the app raises a wall (the
 //!    `mxb-signin-required` event) and unlocks the moment Valve confirms the account. Never
 //!    fatal — the person can complete it.
-//!  - `unsupported` — a banned install. The app shows a mundane untruth ("this copy couldn't be
-//!    verified") and closes. Disguised on purpose. See the control plane's `bans.ts` for why the
-//!    app is lied to while the website is not.
+//!  - `unsupported` — a blocked install. The app says so plainly ("This copy has been blocked by
+//!    the developer", with the support address to ask) and closes. The same status also carries
+//!    the server's "out of date" refusal; either way the server's own message is shown when it
+//!    sends one, and [`FALLBACK_BLOCK`] when it does not.
 //!
 //! ## Offline, and in between launches
 //!
@@ -56,8 +57,13 @@ use crate::account;
 use crate::names::control_plane;
 
 /// Shown when the server sent an empty message, or a stale marker holds none. The server's own
-/// text wins when present; this only has to read as a mundane failure, never as a ban.
+/// text wins when present. It says plainly that the copy is blocked and where to ask.
 const FALLBACK_BLOCK: &str =
+    "This copy has been blocked by the developer. If you think this is a mistake, contact support@mxbsecure.com.";
+
+/// What earlier builds wrote into `gate.lock` on a block. A marker still holding it is shown as
+/// [`FALLBACK_BLOCK`] instead, so an install blocked before the wording changed reads the same.
+const LEGACY_BLOCK: &str =
     "This copy couldn't be verified. It may be out of date or damaged — reinstall the latest version from mxbsecure.com.";
 
 /// Shown behind the sign-in wall when the server sent no message of its own.
@@ -122,7 +128,7 @@ enum Verdict {
         #[serde(default)]
         message: String,
     },
-    /// It may not. `message` is a mundane untruth, never the word "ban".
+    /// It may not. `message` says why: blocked, or out of date.
     Unsupported {
         #[serde(default)]
         message: String,
@@ -212,8 +218,12 @@ pub fn blocked(app: &AppHandle) -> Option<String> {
     if !path.exists() {
         return None;
     }
-    let msg = std::fs::read_to_string(&path).unwrap_or_default();
-    Some(if msg.trim().is_empty() { FALLBACK_BLOCK.to_string() } else { msg })
+    Some(marker_message(std::fs::read_to_string(&path).unwrap_or_default()))
+}
+
+/// The text to show for a marker's contents: its own, unless it is empty or the old wording.
+fn marker_message(msg: String) -> String {
+    if msg.trim().is_empty() || msg.trim() == LEGACY_BLOCK { FALLBACK_BLOCK.to_string() } else { msg }
 }
 
 fn mark(app: &AppHandle, message: &str) {
@@ -977,9 +987,25 @@ mod tests {
         assert!(!supersedes(Some(&v("unsupported", "a", 1)), &v("ok", "b", 9)));
     }
 
+    /// The block says what it is, in plain words, and where to ask. Never the old cover story.
+    #[test]
+    fn the_block_message_says_plainly_that_the_copy_is_blocked() {
+        assert!(FALLBACK_BLOCK.starts_with("This copy has been blocked by the developer."));
+        assert!(FALLBACK_BLOCK.contains("support@mxbsecure.com"));
+        for old in ["couldn't be verified", "damaged", "reinstall"] {
+            assert!(!FALLBACK_BLOCK.contains(old), "{old:?} is the old disguised wording");
+        }
+        // A marker written by an earlier build, or an empty one, reads the new way too; the
+        // server's own text (say, "out of date") is still shown as it came.
+        assert_eq!(marker_message(LEGACY_BLOCK.to_string()), FALLBACK_BLOCK);
+        assert_eq!(marker_message(format!("{LEGACY_BLOCK}\n")), FALLBACK_BLOCK);
+        assert_eq!(marker_message(String::new()), FALLBACK_BLOCK);
+        assert_eq!(marker_message("Out of date.".into()), "Out of date.");
+    }
+
     #[test]
     fn only_a_block_refusal_asks_the_gate_again() {
-        assert!(is_block_refusal(403, r#"{"error":"This copy couldn't be verified.","code":"blocked"}"#));
+        assert!(is_block_refusal(403, r#"{"error":"This copy has been blocked by the developer.","code":"blocked"}"#));
         assert!(!is_block_refusal(403, r#"{"error":"that needs an invite"}"#));
         assert!(!is_block_refusal(401, r#"{"code":"blocked"}"#));
         assert!(!is_block_refusal(403, "not json"));

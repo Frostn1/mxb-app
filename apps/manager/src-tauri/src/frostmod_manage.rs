@@ -1483,7 +1483,7 @@ pub fn sync_plugin(app: &AppHandle, cfg: &crate::config::AppConfig) -> PluginSyn
         crate::frostmod::set_plugin_mode(None);
         // Every known game, even with the active one's folder unknown: the switch is off
         // for all of them — and every folder the record says we ever put it in.
-        let _ = remove_strays(&frostmod_dir(app), None, None, &[]);
+        let _ = remove_strays(&frostmod_dir(app), None, None, &[], Stray::IntegrationOff);
         let ours = remove_our_plugins(cfg, game_dir.as_deref(), false);
         let Some(game_dir) = game_dir else {
             return PluginSync::default();
@@ -1517,7 +1517,7 @@ pub fn sync_plugin(app: &AppHandle, cfg: &crate::config::AppConfig) -> PluginSyn
         ));
         let dir = frostmod_dir(app);
         let pointer = as_game_sees_it(cfg, &dir);
-        let _ = remove_strays(&dir, None, pointer.as_deref(), &[game_dir]);
+        let _ = remove_strays(&dir, None, pointer.as_deref(), &[game_dir], Stray::NotTheInstall);
         return PluginSync::default();
     }
     let game_running = crate::gameproc::is_game_running();
@@ -1541,7 +1541,7 @@ pub fn sync_plugin(app: &AppHandle, cfg: &crate::config::AppConfig) -> PluginSyn
         record_place(&dir, &game_dir);
         crate::plugin_manifest::record_dir(&game_dir.join("plugins"));
     }
-    let _ = remove_strays(&dir, Some(&game_dir), pointer.as_deref(), &[]);
+    let _ = remove_strays(&dir, Some(&game_dir), pointer.as_deref(), &[], Stray::NotTheInstall);
     sync
 }
 
@@ -1599,6 +1599,7 @@ fn remove_strays(
     install: Option<&Path>,
     pointer: Option<&str>,
     extra: &[PathBuf],
+    why: Stray,
 ) -> Vec<PathBuf> {
     let same = crate::docsdir::same_folder;
     let recorded = read_places(dir);
@@ -1631,11 +1632,7 @@ fn remove_strays(
             continue;
         }
         if remove_game_plugin(&place) == PluginCopy::Absent {
-            log::info!(
-                "[frostmod] took the plugin back out of {} — it isn't the game's install folder, \
-                 so the game never loaded it from there",
-                place.display()
-            );
+            log::info!("{}", stray_note(&place, install, why));
             removed.push(place);
         } else {
             // Held open (renamed aside or not): tried again next pass.
@@ -1646,13 +1643,46 @@ fn remove_strays(
     removed
 }
 
+/// Why [`remove_strays`] is taking copies back, for the line it logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stray {
+    /// Game Integration is off (or FrostMod isn't installed): every copy goes, the real
+    /// install's included.
+    IntegrationOff,
+    /// The copy is in a folder that isn't the game's install (or no install holds the exe).
+    NotTheInstall,
+}
+
+/// The log line for one copy taken back. With Game Integration off it must say so: the old
+/// wording, "it isn't the game's install folder", was logged for the real install too, and
+/// sent a support read of a player's log after a wrong install folder that wasn't there.
+fn stray_note(place: &Path, install: Option<&Path>, why: Stray) -> String {
+    match (why, install) {
+        (Stray::IntegrationOff, _) => format!(
+            "[frostmod] took the plugin back out of {}: Game Integration is off",
+            place.display()
+        ),
+        (Stray::NotTheInstall, Some(install)) => format!(
+            "[frostmod] took the plugin back out of {}: it isn't the game's install folder ({}), \
+             so the game never loaded it from there",
+            place.display(),
+            install.display()
+        ),
+        (Stray::NotTheInstall, None) => format!(
+            "[frostmod] took the plugin back out of {}: no install folder with the game's exe is \
+             known, so the game never loaded it from there",
+            place.display()
+        ),
+    }
+}
+
 /// The install folder changed away from `old`: take back a plugin we put there, and put it
 /// where the game really loads it from (when the game is shut).
 pub fn install_moved(app: &AppHandle, cfg: &crate::config::AppConfig, old: &Path) {
     let dir = frostmod_dir(app);
     let pointer = as_game_sees_it(cfg, &dir);
     let install = game_dir_of(cfg).filter(|d| crate::gamefolders::has_exe(d, cfg.game()));
-    let _ = remove_strays(&dir, install.as_deref(), pointer.as_deref(), &[old.to_path_buf()]);
+    let _ = remove_strays(&dir, install.as_deref(), pointer.as_deref(), &[old.to_path_buf()], Stray::NotTheInstall);
     sync_if_shut(app);
 }
 
@@ -2896,6 +2926,17 @@ mod plugin_only_tests {
     /// saved as the install. Once the real install is known, the plugin goes there and the
     /// stray copy is taken back — ours by the record or by our pointer, never the player's.
     #[test]
+    fn a_copy_taken_back_with_integration_off_says_so() {
+        let place = Path::new(r"E:\SteamLibrary\steamapps\common\MX Bikes");
+        let off = stray_note(place, None, Stray::IntegrationOff);
+        assert!(off.contains("Game Integration is off"), "{off}");
+        assert!(!off.contains("isn't the game's install folder"), "{off}");
+        let other = Path::new(r"C:\Steam\steamapps\common\MX Bikes");
+        let moved = stray_note(place, Some(other), Stray::NotTheInstall);
+        assert!(moved.contains("isn't the game's install folder") && moved.contains(r"C:\Steam"), "{moved}");
+    }
+
+    #[test]
     fn the_plugin_lands_in_the_real_install_and_a_stray_copy_is_taken_back() {
         let (managed, install) = dirs("stray-install");
         let (_, docs_piboso) = dirs("stray-docs");
@@ -2920,7 +2961,7 @@ mod plugin_only_tests {
         assert_eq!(std::fs::read_to_string(dir_pointer_path(&install)).unwrap(), pointer);
         record_place(&managed, &install);
 
-        let removed = remove_strays(&managed, Some(&install), Some(&pointer), &[docs_piboso.clone(), hand.clone()]);
+        let removed = remove_strays(&managed, Some(&install), Some(&pointer), &[docs_piboso.clone(), hand.clone()], Stray::NotTheInstall);
         assert_eq!(removed.len(), 2, "{removed:?}");
         for d in [&docs_piboso, &recorded] {
             assert!(!game_plugin_path(d).exists() && !dir_pointer_path(d).exists(), "{}", d.display());
@@ -2930,7 +2971,7 @@ mod plugin_only_tests {
         assert_eq!(read_places(&managed), vec![install.clone()]);
 
         // Integration off: no install is kept, and the record empties.
-        let removed = remove_strays(&managed, None, None, &[]);
+        let removed = remove_strays(&managed, None, None, &[], Stray::IntegrationOff);
         assert_eq!(removed, vec![install.clone()]);
         assert!(!game_plugin_path(&install).exists());
         assert!(read_places(&managed).is_empty());

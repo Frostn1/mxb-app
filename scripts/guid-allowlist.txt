@@ -13,3 +13,5 @@ FF0110000100000002 # sample: steam test
 FF011000013A7C2E91 # sample: crashes and erasure tests
 FF0110000000000A01 # sample: series GUID-join tests
 FF0110000000000B02 # sample: series GUID-join tests
+FF01100001FFFFFF01 # synthetic test value: animate and paint sale tests
+FF01100001FFFFFF02 # synthetic test value: animate and paint sale tests

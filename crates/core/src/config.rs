@@ -1595,6 +1595,44 @@ pub fn detect_game_path(game: &GameProfile) -> Option<String> {
         .map(|d| d.to_string_lossy().into_owned())
 }
 
+/// The copy of the game Steam itself starts: the folder an `appmanifest_<appid>.acf` names,
+/// in whichever library holds one. Unlike [`detect_game_path`] this never falls back to the
+/// stock `common\<steam_common>` folder — a copy left behind in an old library has that
+/// folder too, and the point here is to tell the two apart. `None` when no manifest names a
+/// folder holding the game, or when two libraries each claim it (no way to say which Steam
+/// runs).
+pub fn steam_manifest_install(game: &GameProfile) -> Option<String> {
+    if dev_profile_root().is_some() {
+        return None;
+    }
+    steam_manifest_install_in(&steam_libraries(), game).map(|d| d.to_string_lossy().into_owned())
+}
+
+/// [`steam_manifest_install`] over given library roots, so it can be tested without Steam.
+pub(crate) fn steam_manifest_install_in(libs: &[PathBuf], game: &GameProfile) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for lib in libs {
+        let steamapps = lib.join("steamapps");
+        let manifest = steamapps.join(format!("appmanifest_{}.acf", game.steam_appid));
+        let Some(dir) = std::fs::read_to_string(&manifest)
+            .ok()
+            .and_then(|text| parse_acf_installdir(&text))
+            .map(|name| steamapps.join("common").join(name))
+        else {
+            continue;
+        };
+        if !crate::library::resolve_child(&dir, game.exe).is_file() {
+            continue;
+        }
+        // The same library is often listed twice (the registry's `SteamPath` and
+        // `%ProgramFiles(x86)%\Steam`, spelled differently).
+        if !found.iter().any(|f| crate::docsdir::same_folder(f, &dir)) {
+            found.push(dir);
+        }
+    }
+    (found.len() == 1).then(|| found.remove(0))
+}
+
 /// The game's folder inside one Steam library: the folder its app manifest
 /// (`appmanifest_<appid>.acf`) names, else the stock `common\<steam_common>`.
 fn install_in_library(lib: &Path, game: &GameProfile) -> Option<PathBuf> {
@@ -2587,6 +2625,37 @@ mod tests {
         let stock = steamapps.join("common").join("MX Bikes");
         std::fs::create_dir_all(&stock).unwrap();
         assert_eq!(install_in_library(&root, game), Some(stock));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The copy Steam starts is the one its manifest names — never a stock-named folder left
+    /// behind in another library, and nothing when two libraries both claim the game.
+    #[test]
+    fn the_copy_steam_starts_is_the_one_with_the_manifest() {
+        let root = std::env::temp_dir().join(format!("frost-steamcopy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = crate::game::Game::Mxb.profile();
+        let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"655500\"\n\t\"installdir\"\t\t\"MX Bikes\"\n}\n";
+        let copy = |lib: &Path, manifest: bool| {
+            let steamapps = lib.join("steamapps");
+            let dir = steamapps.join("common").join("MX Bikes");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("mxbikes.exe"), b"MZ").unwrap();
+            if manifest {
+                std::fs::write(steamapps.join("appmanifest_655500.acf"), acf).unwrap();
+            }
+            dir
+        };
+        let steam = root.join("Program Files (x86)").join("Steam");
+        let old = root.join("SteamLibrary");
+        let running = copy(&steam, true);
+        copy(&old, false);
+        // The old library comes first and has the stock folder with the exe: still not it.
+        let libs = vec![old.clone(), steam.clone(), PathBuf::from(steam.to_string_lossy().to_uppercase())];
+        assert_eq!(steam_manifest_install_in(&libs, game), Some(running));
+        // Both libraries claiming the game: no answer rather than a guess.
+        copy(&old, true);
+        assert_eq!(steam_manifest_install_in(&libs, game), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
